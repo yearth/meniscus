@@ -13,6 +13,7 @@ public struct IslandThemeID: RawRepresentable, Hashable, Codable, Sendable, Iden
 
     public static let obsidianLiquid = IslandThemeID(rawValue: "obsidian-liquid")
     public static let swissFlat = IslandThemeID(rawValue: "swiss-flat")
+    public static let paperMinimal = IslandThemeID(rawValue: "paper-minimal")
 }
 
 /// Controls how source icons render under a given theme.
@@ -34,7 +35,8 @@ public enum IslandThemeCatalog {
     public static let defaultID: IslandThemeID = .obsidianLiquid
     public static let builtInIDs: [IslandThemeID] = [
         .obsidianLiquid,
-        .swissFlat
+        .swissFlat,
+        .paperMinimal
     ]
 
     public static func resolveID(_ rawValue: String?, available: [IslandThemeID] = builtInIDs) -> IslandThemeID {

@@ -53,7 +53,7 @@ struct SourceIconView: View {
     var theme: IslandTheme = .obsidianLiquid
 
     var body: some View {
-        let accent = Color(hex: accentHex)
+        let accent = theme.resolvedAccent(from: accentHex)
         let corner = theme.icon.style == .flatMinimalGlyph ? size * 0.22 : size * 0.25
 
         ZStack(alignment: .topTrailing) {
@@ -141,6 +141,16 @@ struct SourceIconView: View {
     }
 
     private func flatTileBackground(for key: String) -> Color {
+        if theme.icon.isLightAppearance {
+            switch key {
+            case "t3": return Color(red: 0.095, green: 0.095, blue: 0.108)
+            case "wechat": return Color(red: 0.902, green: 0.965, blue: 0.925)
+            case "agy": return Color(red: 0.929, green: 0.933, blue: 0.992)
+            case "codex": return Color(red: 0.910, green: 0.941, blue: 0.988)
+            case "feishu": return Color(red: 0.898, green: 0.953, blue: 0.988)
+            default: return theme.icon.flatTileFill
+            }
+        }
         switch key {
         case "wechat": return Color(red: 0.086, green: 0.133, blue: 0.102)
         case "agy": return Color(red: 0.106, green: 0.106, blue: 0.149)
@@ -153,37 +163,38 @@ struct SourceIconView: View {
 
     @ViewBuilder
     private func flatGlyph(for key: String, accent: Color) -> some View {
+        let isLight = theme.icon.isLightAppearance
         switch key {
         case "t3":
             Text("T3")
                 .font(.system(size: max(size * 0.42, 7.5), weight: .bold, design: .default))
                 .tracking(-0.4)
-                .foregroundStyle(Color(red: 0.95, green: 0.95, blue: 0.96))
+                .foregroundStyle(Color(red: 0.96, green: 0.96, blue: 0.97))
 
         case "codex":
             Text(">_")
                 .font(.system(size: max(size * 0.40, 7.5), weight: .bold, design: .monospaced))
-                .foregroundStyle(Color(red: 0.58, green: 0.77, blue: 0.99))
+                .foregroundStyle(isLight ? Color(red: 0.11, green: 0.31, blue: 0.85) : Color(red: 0.58, green: 0.77, blue: 0.99))
 
         case "agy":
             FlatAntigravityMark()
-                .fill(Color(red: 0.65, green: 0.71, blue: 0.99))
+                .fill(isLight ? Color(red: 0.26, green: 0.22, blue: 0.79) : Color(red: 0.65, green: 0.71, blue: 0.99))
                 .frame(width: size * 0.54, height: size * 0.54)
 
         case "wechat":
             Image(systemName: "message.fill")
                 .font(.system(size: size * 0.44, weight: .semibold))
-                .foregroundStyle(Color(red: 0.29, green: 0.87, blue: 0.50))
+                .foregroundStyle(isLight ? Color(red: 0.08, green: 0.50, blue: 0.24) : Color(red: 0.29, green: 0.87, blue: 0.50))
 
         case "feishu":
             Image(systemName: "paperplane.fill")
                 .font(.system(size: size * 0.42, weight: .semibold))
-                .foregroundStyle(Color(red: 0.22, green: 0.74, blue: 0.97))
+                .foregroundStyle(isLight ? Color(red: 0.01, green: 0.41, blue: 0.63) : Color(red: 0.22, green: 0.74, blue: 0.97))
 
         case "meniscus":
             FlatMeniscusMark()
                 .stroke(
-                    Color(red: 0.88, green: 0.90, blue: 0.94),
+                    isLight ? Color(red: 0.11, green: 0.11, blue: 0.13) : Color(red: 0.88, green: 0.90, blue: 0.94),
                     style: StrokeStyle(lineWidth: max(size * 0.085, 1.3), lineCap: .round)
                 )
                 .frame(width: size * 0.56, height: size * 0.36)

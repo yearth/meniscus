@@ -148,7 +148,7 @@ struct LiquidIslandCanvas: View {
         }
 
         let barRect = CGRect(x: centerX - w * 0.5, y: cy - h * 0.5, width: w, height: h)
-        let barColor = Color.white.opacity(surface.indicatorBaseOpacity + breath * surface.indicatorBoostOpacity)
+        let barColor = surface.indicatorColor.opacity(surface.indicatorBaseOpacity + breath * surface.indicatorBoostOpacity)
         context.fill(Path(roundedRect: barRect, cornerRadius: h * 0.5), with: .color(barColor))
 
         // Unread indicator dot at the right end (BrimDeck v1.4.1 detail)

@@ -73,12 +73,14 @@ struct MeniscusSelfTest {
         // 7. Extensible theme catalog resolution & cycling
         check(IslandThemeCatalog.resolveID(nil) == .obsidianLiquid, "nil theme resolves to default obsidianLiquid")
         check(IslandThemeCatalog.resolveID("swiss-flat") == .swissFlat, "known theme id resolves accurately")
+        check(IslandThemeCatalog.resolveID("paper-minimal") == .paperMinimal, "paperMinimal theme id resolves accurately")
         check(IslandThemeCatalog.resolveID("unknown-future-theme") == .obsidianLiquid, "unknown theme falls back safely")
         check(IslandThemeCatalog.nextID(after: .obsidianLiquid) == .swissFlat, "cycle advances from obsidian to flat")
-        check(IslandThemeCatalog.nextID(after: .swissFlat) == .obsidianLiquid, "cycle wraps back to obsidian")
+        check(IslandThemeCatalog.nextID(after: .swissFlat) == .paperMinimal, "cycle advances from flat to paper")
+        check(IslandThemeCatalog.nextID(after: .paperMinimal) == .obsidianLiquid, "cycle wraps back to obsidian")
 
         if failures.isEmpty {
-            print("ALL 28 MeniscusCore checks PASSED.")
+            print("ALL 30 MeniscusCore checks PASSED.")
         } else {
             fputs("\(failures.count) checks FAILED.\n", stderr)
             exit(1)

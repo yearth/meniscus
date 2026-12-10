@@ -55,7 +55,7 @@ struct HistoryPanelView: View {
     // MARK: - Compact Single-Row Top Bar
 
     private var topBar: some View {
-        let focusAccent = Color(hex: controller.selectedNotice?.accentHex ?? "#60A5FA")
+        let focusAccent = theme.resolvedAccent(from: controller.selectedNotice?.accentHex ?? "#60A5FA")
         let barCorner: CGFloat = theme.stage.usePillPrimaryButton ? 8 : 6
 
         return HStack(spacing: 8) {
@@ -187,17 +187,17 @@ struct HistoryPanelView: View {
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(
                     disabled ? theme.stage.mutedText.opacity(0.45)
-                    : active ? Color(hex: "#60A5FA")
+                    : active ? theme.stage.activeToolColor
                     : theme.stage.secondaryText.opacity(0.80)
                 )
                 .frame(width: 22, height: 22)
                 .background {
                     if active {
                         if theme.stage.usePillPrimaryButton {
-                            Circle().fill(Color(hex: "#60A5FA").opacity(0.16))
+                            Circle().fill(theme.stage.activeToolColor.opacity(0.16))
                         } else {
                             RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .fill(Color(hex: "#60A5FA").opacity(0.16))
+                                .fill(theme.stage.activeToolColor.opacity(0.14))
                         }
                     }
                 }
@@ -212,7 +212,7 @@ struct HistoryPanelView: View {
     @ViewBuilder
     private var focusStage: some View {
         if let notice = controller.selectedNotice {
-            let accent = Color(hex: notice.accentHex)
+            let accent = theme.resolvedAccent(from: notice.accentHex)
             ZStack(alignment: .topLeading) {
                 if theme.stage.enableNoticeGlowAura {
                     // BrimDeck NoticeGlow multi-stop radial ambient aura
@@ -300,7 +300,7 @@ struct HistoryPanelView: View {
                         }
                         stageActionButton(
                             systemName: copiedNoticeId == notice.id ? "checkmark" : "doc.on.doc",
-                            tint: copiedNoticeId == notice.id ? Color(hex: "#34D399") : theme.stage.secondaryText,
+                            tint: copiedNoticeId == notice.id ? theme.stage.successColor : theme.stage.secondaryText,
                             help: "复制内容"
                         ) {
                             controller.copyNoticeBody(notice)
@@ -368,16 +368,29 @@ struct HistoryPanelView: View {
                 Text("水面平静，暂无新通知")
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(theme.stage.mutedText)
-                HStack(spacing: 8) {
-                    Button("测 T3") { controller.sendDemoNotice(kind: "t3-done") }
-                    Button("测 agy") { controller.sendDemoNotice(kind: "agy-done") }
-                    Button("测微信") { controller.sendDemoNotice(kind: "wechat") }
+                HStack(spacing: 6) {
+                    emptyDemoButton("测 T3") { controller.sendDemoNotice(kind: "t3-done") }
+                    emptyDemoButton("测 agy") { controller.sendDemoNotice(kind: "agy-done") }
+                    emptyDemoButton("测微信") { controller.sendDemoNotice(kind: "wechat") }
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .tint(theme.stage.secondaryText)
             }
         }
+    }
+
+    private func emptyDemoButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(theme.stage.primaryText)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(theme.stage.controlFill, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(theme.stage.controlBorder, lineWidth: 0.75)
+                }
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
@@ -490,7 +503,7 @@ struct HistoryPanelView: View {
     private func feedRow(_ notice: NoticeEvent) -> some View {
         let isSelected = controller.selectedNotice?.id == notice.id
         let isHovered = hoveredNoticeId == notice.id
-        let accent = Color(hex: notice.accentHex)
+        let accent = theme.resolvedAccent(from: notice.accentHex)
         let r = theme.stage.rowCornerRadius
 
         return HStack(spacing: 9) {

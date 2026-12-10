@@ -21,7 +21,7 @@ struct IslandRootView: View {
                     unreadCount: controller.unreadCount,
                     liquid: controller.activeLiquid,
                     liquidElapsed: liquidElapsed,
-                    glowColor: Color(hex: controller.activeGlowHex),
+                    glowColor: controller.theme.resolvedAccent(from: controller.activeGlowHex),
                     showRim: true,
                     theme: controller.theme
                 )
@@ -62,7 +62,7 @@ struct IslandRootView: View {
     private var idleContent: some View {
         let theme = controller.theme
         let latest = controller.latestUnreadNotice
-        let accent = Color(hex: latest?.accentHex ?? controller.activeGlowHex)
+        let accent = theme.resolvedAccent(from: latest?.accentHex ?? controller.activeGlowHex)
 
         return HStack(spacing: 7) {
             if theme.icon.prefersPixelMascot && controller.pixelMascot != .none {
@@ -164,7 +164,7 @@ struct IslandRootView: View {
 
     private func bannerContent(_ notice: NoticeEvent) -> some View {
         let theme = controller.theme
-        let accent = Color(hex: notice.accentHex)
+        let accent = theme.resolvedAccent(from: notice.accentHex)
         let showSourceSuffix = !notice.sourceName.isEmpty
             && !notice.title.localizedCaseInsensitiveContains(notice.sourceName)
 
