@@ -91,7 +91,8 @@ final class CodexHookManager {
                 "hooks": [
                     [
                         "type": "command",
-                        "command": command
+                        "command": command,
+                        "timeout": 5
                     ]
                 ]
             ]

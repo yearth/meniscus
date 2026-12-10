@@ -65,8 +65,13 @@ struct MeniscusSelfTest {
         let r5 = engine.ingest(NoticePayload(sourceId: "codex", sourceName: "Codex", title: "审批", level: .persistent), now: t0.addingTimeInterval(4))
         check(r5.effectiveLevel == .persistent, "persistent notice bypasses burst downgrade")
 
+        // 6. Default source accents & symbols (T3 obsidian & Antigravity indigo)
+        check(NoticeEvent.defaultAccent(for: "t3", category: .info) == "#D4D4D8", "t3 default accent is obsidian silver")
+        check(NoticeEvent.defaultAccent(for: "agy", category: .info) == "#818CF8", "agy default accent is nebula indigo")
+        check(NoticeEvent.defaultSymbol(for: "agy", category: .info) == "arrow.up.circle.fill", "agy default symbol")
+
         if failures.isEmpty {
-            print("ALL 20 MeniscusCore checks PASSED.")
+            print("ALL 23 MeniscusCore checks PASSED.")
         } else {
             fputs("\(failures.count) checks FAILED.\n", stderr)
             exit(1)

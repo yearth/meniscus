@@ -16,6 +16,18 @@ enum DemoNoticeFactory {
                 conversationKey: "t3-demo-thread",
                 symbolName: "sparkles"
             )
+        case "agy-done":
+            return NoticePayload(
+                sourceId: "agy",
+                sourceName: "Antigravity",
+                title: "Antigravity 本轮完成 · agent-space",
+                body: "已完成：接入 Antigravity 与 Codex 通知钩子并通过自检",
+                level: .flash,
+                category: .success,
+                accentHex: "#818CF8",
+                conversationKey: "agy-demo-session",
+                symbolName: "arrow.up.circle.fill"
+            )
         case "codex-done":
             return NoticePayload(
                 sourceId: "codex",

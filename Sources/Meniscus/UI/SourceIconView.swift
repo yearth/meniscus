@@ -37,6 +37,7 @@ final class IconPackCache {
         case "codex", "openai": return "codex"
         case "feishu", "lark": return "feishu"
         case "t3", "t3-code", "t3code": return "t3"
+        case "agy", "antigravity": return "agy"
         case "meniscus": return "meniscus"
         default: return sourceId.lowercased()
         }

@@ -2,7 +2,7 @@
 
 > 贴在 macOS 屏幕顶边的液态通知灵动岛（弯液面 / Meniscus）。
 
-Meniscus 是一个原生 macOS 顶边通知灵动岛应用（Swift + SwiftUI + AppKit，无需 Xcode，仅 Swift Command Line Tools 即可构建），专为同时监控 AI 编程助手（**T3 Code**、**Codex**）与即时通讯（**微信**等）而设计。
+Meniscus 是一个原生 macOS 顶边通知灵动岛应用（Swift + SwiftUI + AppKit，无需 Xcode，仅 Swift Command Line Tools 即可构建），专为同时监控 AI 编程助手（**T3 Code**、**Codex**、**Antigravity / agy**）与即时通讯（**微信**等）而设计。
 
 ## 特性亮点
 
@@ -15,7 +15,8 @@ Meniscus 是一个原生 macOS 顶边通知灵动岛应用（Swift + SwiftUI + A
   - 展开态采用扁宽双栏布局：左侧 `NoticeGlow` 径向光晕焦点舞台（完整正文 + 删除 / 复制 / 打开应用），右侧无框通知流，搭配 3 款低帧率像素伴侣动画与统一黑曜玻璃风图标包。
 - **开箱即用的多源监听 + 可扩展总线**
   - **T3 Code**：只读监听 `~/.t3/userdata/statev2.sqlite`，实时推送任务完成、异常失败、命令/文件修改审批及追问提醒（黑曜金属风主题）。
-  - **Codex**：通过菜单栏一键安装/卸载 `~/.codex/hooks.json` 钩子（首次写入自动备份原配置），经 `meniscus-notify` 推送完成与审批通知。
+  - **Codex**：通过菜单栏一键安装/卸载 `~/.codex/hooks.json` 钩子（首次写入自动备份原配置），经 `meniscus-notify hook codex` 推送完成与审批通知。
+  - **Antigravity (`agy`)**：通过菜单栏一键安装/卸载 `~/.gemini/config/hooks.json` 命名钩子，经 `meniscus-notify hook agy` 推送任务完成、异常与追问提醒，并自动去重 T3 Code 内嵌实例。
   - **微信（以及后续飞书等）**：基于可复用的 `MacAppNoticeSource`（辅助功能通知横幅提取 + 菜单栏/Dock 双角标回退），不读取或修改目标应用内存与本地数据。
   - **本地 Socket / CLI**：任意脚本或工具均可通过 Unix Domain Socket（`/tmp/meniscus-<uid>.sock`）或 `meniscus-notify send` 接入。
 
@@ -67,7 +68,7 @@ Sources/
 │   ├── App/MeniscusApp.swift      # 菜单栏入口与 watchedSources 生命周期托管
 │   ├── State/                     # IslandController 状态机与 DemoNoticeFactory
 │   ├── Services/AppActivator.swift# 4 态窗口恢复与剪贴板服务
-│   ├── Sources/                   # NoticeSource 协议、T3Code / Codex / MacApp / SocketBridge
+│   ├── Sources/                   # NoticeSource 协议、T3Code / Codex / Antigravity / MacApp / SocketBridge
 │   ├── UI/                        # NotchPanel、LiquidIslandCanvas、IslandRootView、HistoryPanelView 等
 │   └── Resources/Icons/           # 统一黑曜玻璃风图标包
 └── MeniscusCLI/main.swift         # meniscus-notify 命令行客户端

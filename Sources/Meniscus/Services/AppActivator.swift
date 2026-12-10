@@ -26,6 +26,8 @@ enum AppActivator {
             candidateBundleIds = ["com.electron.lark", "com.bytedance.lark"]
         case "t3", "t3-code":
             candidateBundleIds = ["com.t3tools.t3code"]
+        case "agy", "antigravity":
+            candidateBundleIds = ["com.google.antigravity", "com.mitchellh.ghostty", "com.googlecode.iterm2", "dev.warp.Warp-Stable", "com.microsoft.VSCode", "com.apple.Terminal"]
         case "codex":
             candidateBundleIds = ["com.openai.codex", "com.t3tools.t3code", "com.mitchellh.ghostty", "com.googlecode.iterm2", "dev.warp.Warp-Stable", "com.microsoft.VSCode", "com.apple.Terminal"]
         default:

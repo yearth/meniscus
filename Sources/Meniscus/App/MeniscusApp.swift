@@ -10,6 +10,7 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
     private let statusMenu = NSMenu()
     private var socketBridge: SocketBridge?
     private let codexHooks = CodexHookManager()
+    private let agyHooks = AntigravityHookManager()
     private let watchedSources: [any NoticeSource] = [T3CodeSource(), MacAppNoticeSource(profile: .wechat)]
 
     static func main() {
@@ -98,6 +99,7 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
         addDisplayOptions(to: menu)
         menu.addItem(.separator())
         addCodexHookItem(to: menu)
+        addAntigravityHookItem(to: menu)
         addWatchedSourceItems(to: menu)
         addAccessibilityItem(to: menu)
         menu.addItem(.separator())
@@ -113,6 +115,7 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
     private func addDemoMenu(to menu: NSMenu) {
         let demoMenu = NSMenu()
         addDemoItem(to: demoMenu, title: "T3 Code 任务完成（黑曜银光）", kind: "t3-done")
+        addDemoItem(to: demoMenu, title: "Antigravity 任务完成（星云靛蓝）", kind: "agy-done")
         addDemoItem(to: demoMenu, title: "Codex 任务完成（冰蓝液态）", kind: "codex-done")
         addDemoItem(to: demoMenu, title: "Codex 等待审批（琥珀常驻）", kind: "codex-approval")
         addDemoItem(to: demoMenu, title: "微信新消息（翠绿波纹）", kind: "wechat")
@@ -184,6 +187,30 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
         codexItem.target = self
         if codexStatus == .installed { codexItem.state = .on }
         menu.addItem(codexItem)
+    }
+
+    private func addAntigravityHookItem(to menu: NSMenu) {
+        let agyStatus = agyHooks.checkStatus()
+        let agyTitle: String
+        let agyAction: Selector?
+        switch agyStatus {
+        case .notDetected:
+            agyTitle = "Antigravity (agy)：未检测到 ~/.gemini"
+            agyAction = nil
+        case .notInstalled:
+            agyTitle = "Antigravity (agy)：安装 ~/.gemini/config/hooks.json 钩子"
+            agyAction = #selector(installAgyHooks)
+        case .installed:
+            agyTitle = "Antigravity (agy)：已安装钩子（点击卸载）"
+            agyAction = #selector(uninstallAgyHooks)
+        case .invalidJSON:
+            agyTitle = "Antigravity (agy)：hooks.json 格式异常（请手动检查）"
+            agyAction = nil
+        }
+        let agyItem = NSMenuItem(title: agyTitle, action: agyAction, keyEquivalent: "")
+        agyItem.target = self
+        if agyStatus == .installed { agyItem.state = .on }
+        menu.addItem(agyItem)
     }
 
     private func addWatchedSourceItems(to menu: NSMenu) {
@@ -284,6 +311,46 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
             sourceName: "Codex",
             title: "Codex 钩子已移除",
             body: "原 hooks.json 中的其他配置保持不变",
+            level: .plain,
+            category: .info
+        ))
+        rebuildMenu()
+    }
+
+    @objc private func installAgyHooks() {
+        do {
+            try agyHooks.install()
+            controller.receive(NoticePayload(
+                sourceId: "agy",
+                sourceName: "Antigravity",
+                title: "Antigravity 钩子已安装",
+                body: "已写入 ~/.gemini/config/hooks.json，agy CLI 完成后将自动提醒",
+                level: .flash,
+                category: .success,
+                accentHex: "#818CF8",
+                symbolName: "arrow.up.circle.fill"
+            ))
+        } catch {
+            controller.receive(NoticePayload(
+                sourceId: "agy",
+                sourceName: "Antigravity",
+                title: "Antigravity 钩子安装失败",
+                body: error.localizedDescription,
+                level: .flash,
+                category: .error,
+                accentHex: "#F87171"
+            ))
+        }
+        rebuildMenu()
+    }
+
+    @objc private func uninstallAgyHooks() {
+        try? agyHooks.uninstall()
+        controller.receive(NoticePayload(
+            sourceId: "agy",
+            sourceName: "Antigravity",
+            title: "Antigravity 钩子已移除",
+            body: "原 ~/.gemini/config/hooks.json 中的其他配置保持不变",
             level: .plain,
             category: .info
         ))

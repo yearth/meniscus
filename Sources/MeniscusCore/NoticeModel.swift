@@ -151,6 +151,7 @@ public struct NoticeEvent: Identifiable, Sendable, Equatable {
         case "wechat": return "#22C55E"
         case "feishu", "lark": return "#38BDF8"
         case "t3", "t3-code": return "#D4D4D8"
+        case "agy", "antigravity": return "#818CF8"
         default: return "#F0F3F8"
         }
     }
@@ -167,6 +168,7 @@ public struct NoticeEvent: Identifiable, Sendable, Equatable {
         case "wechat": return "message.fill"
         case "feishu", "lark": return "paperplane.fill"
         case "t3", "t3-code": return "sparkles"
+        case "agy", "antigravity": return "arrow.up.circle.fill"
         default: return "bell.fill"
         }
     }
