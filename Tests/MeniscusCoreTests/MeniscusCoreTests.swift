@@ -70,8 +70,15 @@ struct MeniscusSelfTest {
         check(NoticeEvent.defaultAccent(for: "agy", category: .info) == "#818CF8", "agy default accent is nebula indigo")
         check(NoticeEvent.defaultSymbol(for: "agy", category: .info) == "arrow.up.circle.fill", "agy default symbol")
 
+        // 7. Extensible theme catalog resolution & cycling
+        check(IslandThemeCatalog.resolveID(nil) == .obsidianLiquid, "nil theme resolves to default obsidianLiquid")
+        check(IslandThemeCatalog.resolveID("swiss-flat") == .swissFlat, "known theme id resolves accurately")
+        check(IslandThemeCatalog.resolveID("unknown-future-theme") == .obsidianLiquid, "unknown theme falls back safely")
+        check(IslandThemeCatalog.nextID(after: .obsidianLiquid) == .swissFlat, "cycle advances from obsidian to flat")
+        check(IslandThemeCatalog.nextID(after: .swissFlat) == .obsidianLiquid, "cycle wraps back to obsidian")
+
         if failures.isEmpty {
-            print("ALL 23 MeniscusCore checks PASSED.")
+            print("ALL 28 MeniscusCore checks PASSED.")
         } else {
             fputs("\(failures.count) checks FAILED.\n", stderr)
             exit(1)

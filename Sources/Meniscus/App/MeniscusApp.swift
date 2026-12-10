@@ -94,6 +94,7 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
         addIslandToggle(to: menu)
         menu.addItem(.separator())
         addDemoMenu(to: menu)
+        addThemeMenu(to: menu)
         addIdleAppearanceMenu(to: menu)
         addPixelMascotMenu(to: menu)
         addDisplayOptions(to: menu)
@@ -123,6 +124,20 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
         let demoRoot = NSMenuItem(title: "发送测试通知", action: nil, keyEquivalent: "")
         demoRoot.submenu = demoMenu
         menu.addItem(demoRoot)
+    }
+
+    private func addThemeMenu(to menu: NSMenu) {
+        let themeMenu = NSMenu()
+        for theme in ThemeRegistry.all {
+            let entry = NSMenuItem(title: "\(theme.displayName)（\(theme.shortDescription)）", action: #selector(selectTheme(_:)), keyEquivalent: "")
+            entry.target = self
+            entry.representedObject = theme.id.rawValue
+            entry.state = controller.themeId == theme.id ? .on : .off
+            themeMenu.addItem(entry)
+        }
+        let themeRoot = NSMenuItem(title: "外观主题：\(controller.theme.displayName)", action: nil, keyEquivalent: "")
+        themeRoot.submenu = themeMenu
+        menu.addItem(themeRoot)
     }
 
     private func addIdleAppearanceMenu(to menu: NSMenu) {
@@ -252,6 +267,12 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
     @objc private func triggerDemo(_ sender: NSMenuItem) {
         guard let kind = sender.representedObject as? String else { return }
         controller.sendDemoNotice(kind: kind)
+    }
+
+    @objc private func selectTheme(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String else { return }
+        controller.themeId = IslandThemeCatalog.resolveID(raw, available: ThemeRegistry.all.map(\.id))
+        rebuildMenu()
     }
 
     @objc private func selectIdleAppearance(_ sender: NSMenuItem) {

@@ -15,11 +15,13 @@ struct LiquidIslandCanvas: View {
     let liquidElapsed: Double
     let glowColor: Color
     let showRim: Bool
+    let theme: IslandTheme
 
     var body: some View {
         Canvas { context, canvasSize in
             guard !isHidden else { return }
             let centerX = canvasSize.width * 0.5
+            let surface = theme.surface
 
             if isIndicator {
                 drawIndicator(context: &context, centerX: centerX)
@@ -32,23 +34,24 @@ struct LiquidIslandCanvas: View {
             let originY: CGFloat = 0
 
             let glowStrength = liquid != nil ? IslandLiquid.glowAt(liquidElapsed) : 0
+            let deformLiquid = surface.enableLiquidDeformation ? liquid : nil
             let outlinePath = buildNotchPath(
                 originX: originX,
                 originY: originY,
                 width: w,
                 height: h,
-                liquid: liquid,
+                liquid: deformLiquid,
                 elapsed: liquidElapsed
             )
 
-            // 1. Subtle drop shadow for physical depth
+            // 1. Subtle drop shadow for depth
             context.drawLayer { layer in
-                layer.addFilter(.shadow(color: Color.black.opacity(0.45), radius: 14, x: 0, y: 6))
-                layer.fill(outlinePath, with: .color(Color.black.opacity(0.95)))
+                layer.addFilter(.shadow(color: surface.shadowColor, radius: surface.shadowRadius, x: 0, y: surface.shadowYOffset))
+                layer.fill(outlinePath, with: .color(surface.bodyTopColor.opacity(0.96)))
             }
 
-            // 2. Shade + two-layer backlight behind the island (BrimDeck optical compensation for light wallpapers)
-            if glowStrength > 0.004 {
+            // 2. Shade + two-layer backlight behind the island (when enabled by theme)
+            if surface.enableBacklightBloom && glowStrength > 0.004 {
                 // Dark halo underneath so bright glow reads clearly on bright/white windows
                 context.drawLayer { layer in
                     layer.opacity = glowStrength * 0.42
@@ -69,10 +72,10 @@ struct LiquidIslandCanvas: View {
                 }
             }
 
-            // 3. Main obsidian meniscus body
+            // 3. Main island body
             let bodyGradient = Gradient(colors: [
-                Color(red: 0.04, green: 0.045, blue: 0.055),
-                Color(red: 0.08, green: 0.085, blue: 0.105)
+                surface.bodyTopColor,
+                surface.bodyBottomColor
             ])
             context.fill(
                 outlinePath,
@@ -90,27 +93,28 @@ struct LiquidIslandCanvas: View {
                     originY: originY,
                     width: w,
                     height: h,
-                    liquid: liquid,
+                    liquid: deformLiquid,
                     elapsed: liquidElapsed
                 )
                 context.stroke(
                     openRim,
-                    with: .color(Color.white.opacity(0.11)),
-                    style: StrokeStyle(lineWidth: 1.0, lineCap: .round, lineJoin: .round)
+                    with: .color(surface.rimColor),
+                    style: StrokeStyle(lineWidth: surface.rimWidth, lineCap: .round, lineJoin: .round)
                 )
 
-                // Flashing edge light along active liquid outline
+                // Flashing edge light along active outline (subtle 1px hairline flash in flat theme)
                 if glowStrength > 0.01 {
                     context.stroke(
                         openRim,
-                        with: .color(glowColor.opacity(glowStrength * 0.78)),
-                        style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round)
+                        with: .color(glowColor.opacity(glowStrength * surface.activeRimOpacity)),
+                        style: StrokeStyle(lineWidth: surface.activeRimWidth, lineCap: .round, lineJoin: .round)
                     )
                 }
             }
 
-            // 5. Trailing micro-beads outside active ripples
-            if let liquid, liquid.form == .notch, liquidElapsed > 0, liquidElapsed < liquid.settled {
+            // 5. Trailing micro-beads outside active ripples (liquid themes only)
+            if surface.enableTrailingBeads,
+               let liquid, liquid.form == .notch, liquidElapsed > 0, liquidElapsed < liquid.settled {
                 let scaleX = w / max(liquid.width, 1)
                 let scaleY = h / max(liquid.height, 1)
                 for bead in liquid.beads(at: liquidElapsed) {
@@ -118,7 +122,7 @@ struct LiquidIslandCanvas: View {
                     let by = originY + bead.y * scaleY
                     let r = bead.r * min(scaleX, scaleY)
                     let rect = CGRect(x: bx - r, y: by - r, width: r * 2, height: r * 2)
-                    context.fill(Path(ellipseIn: rect), with: .color(Color(red: 0.07, green: 0.075, blue: 0.095)))
+                    context.fill(Path(ellipseIn: rect), with: .color(surface.bodyBottomColor))
                     if glowStrength > 0.05 {
                         context.stroke(Path(ellipseIn: rect), with: .color(glowColor.opacity(glowStrength * 0.6)), lineWidth: 0.8)
                     }
@@ -128,12 +132,13 @@ struct LiquidIslandCanvas: View {
     }
 
     private func drawIndicator(context: inout GraphicsContext, centerX: CGFloat) {
+        let surface = theme.surface
         let w = max(surfaceSize.width, 84)
         let h: CGFloat = 4.5
         let cy: CGFloat = 6.5
 
         let breath = liquid != nil ? IslandLiquid.breathAt(liquidElapsed) : 0
-        if breath > 0.01 {
+        if surface.enableBacklightBloom && breath > 0.01 {
             let glowRect = CGRect(x: centerX - w * 0.5 - 4, y: cy - h, width: w + 8, height: h * 2)
             context.drawLayer { layer in
                 layer.opacity = breath * 0.75
@@ -143,7 +148,7 @@ struct LiquidIslandCanvas: View {
         }
 
         let barRect = CGRect(x: centerX - w * 0.5, y: cy - h * 0.5, width: w, height: h)
-        let barColor = Color.white.opacity(0.45 + breath * 0.45)
+        let barColor = Color.white.opacity(surface.indicatorBaseOpacity + breath * surface.indicatorBoostOpacity)
         context.fill(Path(roundedRect: barRect, cornerRadius: h * 0.5), with: .color(barColor))
 
         // Unread indicator dot at the right end (BrimDeck v1.4.1 detail)
@@ -153,8 +158,9 @@ struct LiquidIslandCanvas: View {
             context.fill(Path(ellipseIn: dotRect), with: .color(glowColor))
         }
 
-        // Droplets & analytic metaball necks if active on line form
-        if let liquid, liquid.form == .line, liquidElapsed > 0, liquidElapsed < liquid.settled {
+        // Droplets & analytic metaball necks if active on line form (liquid themes only)
+        if surface.enableIndicatorDroplets,
+           let liquid, liquid.form == .line, liquidElapsed > 0, liquidElapsed < liquid.settled {
             let (circles, necks) = liquid.lineDrops(at: liquidElapsed)
             for neck in necks {
                 var p = Path()
@@ -231,13 +237,13 @@ struct LiquidIslandCanvas: View {
         let rawBr: CGFloat
         if h > 100 {
             sh = min(22.0, w * 0.22)
-            rawBr = 22.0
+            rawBr = 22.0 * theme.surface.cornerRadiusScale
         } else if h <= 32 {
             sh = min(11.0, h * 0.44, w * 0.22)
-            rawBr = min(9.5, h * 0.40)
+            rawBr = min(9.5, h * 0.40) * theme.surface.cornerRadiusScale
         } else {
             sh = min(15.0, w * 0.22)
-            rawBr = 13.5
+            rawBr = 13.5 * theme.surface.cornerRadiusScale
         }
         let sd = sh * 7.0 / 16.0
         let wl = l + sh

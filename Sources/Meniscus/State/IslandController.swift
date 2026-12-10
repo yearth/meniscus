@@ -15,6 +15,14 @@ public final class IslandController {
     public let engine = NoticeEngine()
 
     public var mode: IslandDisplayMode = .idle
+    public var themeId: IslandThemeID = IslandThemeCatalog.defaultID {
+        didSet {
+            UserDefaults.standard.set(themeId.rawValue, forKey: "meniscus.themeId")
+        }
+    }
+    public var theme: IslandTheme {
+        ThemeRegistry.resolve(themeId)
+    }
     public var idleAppearance: IdleAppearance = .notch {
         didSet {
             UserDefaults.standard.set(idleAppearance.rawValue, forKey: "meniscus.idleAppearance")
@@ -87,6 +95,10 @@ public final class IslandController {
     public var isAnimating: Bool = false
 
     public init() {
+        self.themeId = IslandThemeCatalog.resolveID(
+            UserDefaults.standard.string(forKey: "meniscus.themeId"),
+            available: ThemeRegistry.all.map(\.id)
+        )
         if let raw = UserDefaults.standard.string(forKey: "meniscus.idleAppearance"),
            let saved = IdleAppearance(rawValue: raw) {
             self.idleAppearance = saved
@@ -288,6 +300,10 @@ public final class IslandController {
         } else {
             pixelMascot = .ripple
         }
+    }
+
+    public func cycleTheme() {
+        themeId = ThemeRegistry.next(after: themeId).id
     }
 
     public var selectedNotice: NoticeEvent? {

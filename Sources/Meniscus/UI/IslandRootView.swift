@@ -22,7 +22,8 @@ struct IslandRootView: View {
                     liquid: controller.activeLiquid,
                     liquidElapsed: liquidElapsed,
                     glowColor: Color(hex: controller.activeGlowHex),
-                    showRim: true
+                    showRim: true,
+                    theme: controller.theme
                 )
                 .frame(width: stageSize.width, height: stageSize.height)
 
@@ -59,11 +60,12 @@ struct IslandRootView: View {
     }
 
     private var idleContent: some View {
+        let theme = controller.theme
         let latest = controller.latestUnreadNotice
         let accent = Color(hex: latest?.accentHex ?? controller.activeGlowHex)
 
         return HStack(spacing: 7) {
-            if controller.pixelMascot != .none {
+            if theme.icon.prefersPixelMascot && controller.pixelMascot != .none {
                 PixelSpriteView(
                     style: controller.pixelMascot,
                     accentColor: accent,
@@ -72,13 +74,13 @@ struct IslandRootView: View {
                 )
             } else {
                 Circle()
-                    .fill(controller.unreadCount > 0 ? accent : Color.white.opacity(0.35))
+                    .fill(controller.unreadCount > 0 ? accent : theme.stage.mutedText.opacity(0.65))
                     .frame(width: 5.5, height: 5.5)
             }
 
             if let latest, controller.unreadCount > 0 {
                 Rectangle()
-                    .fill(Color.white.opacity(0.14))
+                    .fill(theme.stage.dividerCenterColor)
                     .frame(width: 1, height: 10)
 
                 // Stacked custom icons with dark cutout rings (newest on the right)
@@ -88,44 +90,69 @@ struct IslandRootView: View {
                             sourceId: src.sourceId,
                             symbolName: src.symbolName,
                             accentHex: src.accentHex,
-                            size: 14
+                            size: 14,
+                            theme: theme
                         )
                         .padding(1)
-                        .background(Color(red: 0.055, green: 0.06, blue: 0.075), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                        .background(theme.icon.cutoutRingColor, in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
                     }
                 }
 
                 Text(compactPreviewText(for: latest))
                     .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.88))
+                    .foregroundStyle(theme.stage.primaryText.opacity(0.90))
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .layoutPriority(1)
 
                 Spacer(minLength: 2)
 
-                Text("\(controller.unreadCount)")
-                    .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(accent)
-                    .padding(.horizontal, 5.5)
-                    .padding(.vertical, 1)
-                    .background(accent.opacity(0.20), in: Capsule())
-                    .fixedSize()
+                countBadge("\(controller.unreadCount)", accent: accent, theme: theme)
             } else {
                 Text("Meniscus")
-                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                    .font(.system(size: 10.5, weight: .medium, design: theme.icon.prefersPixelMascot ? .rounded : .default))
                     .tracking(0.5)
-                    .foregroundStyle(Color.white.opacity(0.46))
+                    .foregroundStyle(theme.stage.mutedText)
 
                 Spacer(minLength: 0)
 
                 Circle()
-                    .fill(Color(red: 0.56, green: 0.74, blue: 0.96).opacity(0.45))
+                    .fill(
+                        theme.icon.prefersPixelMascot
+                            ? Color(red: 0.56, green: 0.74, blue: 0.96).opacity(0.45)
+                            : theme.stage.mutedText.opacity(0.45)
+                    )
                     .frame(width: 4.5, height: 4.5)
             }
         }
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private func countBadge(_ text: String, accent: Color, theme: IslandTheme) -> some View {
+        switch theme.stage.badgeStyle {
+        case .tintedCapsule:
+            Text(text)
+                .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                .foregroundStyle(accent)
+                .padding(.horizontal, 5.5)
+                .padding(.vertical, 1)
+                .background(accent.opacity(0.20), in: Capsule())
+                .fixedSize()
+        case .flatHairlineTag:
+            Text(text)
+                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                .foregroundStyle(theme.stage.primaryText)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(theme.stage.controlFill, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .strokeBorder(theme.stage.controlBorder, lineWidth: 0.75)
+                }
+                .fixedSize()
+        }
     }
 
     private func compactPreviewText(for notice: NoticeEvent) -> String {
@@ -136,6 +163,7 @@ struct IslandRootView: View {
     }
 
     private func bannerContent(_ notice: NoticeEvent) -> some View {
+        let theme = controller.theme
         let accent = Color(hex: notice.accentHex)
         let showSourceSuffix = !notice.sourceName.isEmpty
             && !notice.title.localizedCaseInsensitiveContains(notice.sourceName)
@@ -145,36 +173,31 @@ struct IslandRootView: View {
                 sourceId: notice.sourceId,
                 symbolName: notice.symbolName,
                 accentHex: notice.accentHex,
-                size: 30
+                size: 30,
+                theme: theme
             )
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .center, spacing: 6) {
                     Text(notice.title)
                         .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(theme.stage.primaryText)
                         .lineLimit(1)
                     if showSourceSuffix {
                         Text("· \(notice.sourceName)")
                             .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(Color.white.opacity(0.45))
+                            .foregroundStyle(theme.stage.mutedText)
                             .lineLimit(1)
                             .fixedSize()
                     }
                     if notice.count > 1 {
-                        Text("×\(notice.count)")
-                            .font(.system(size: 10, weight: .bold, design: .rounded))
-                            .foregroundStyle(accent)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(accent.opacity(0.18), in: Capsule())
-                            .fixedSize()
+                        countBadge("×\(notice.count)", accent: accent, theme: theme)
                     }
                 }
                 if !notice.body.isEmpty {
                     Text(notice.body)
                         .font(.system(size: 11.5))
-                        .foregroundStyle(Color.white.opacity(0.76))
+                        .foregroundStyle(theme.stage.secondaryText)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -187,10 +210,17 @@ struct IslandRootView: View {
             } label: {
                 Text("打开")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color(red: 0.06, green: 0.07, blue: 0.09))
+                    .foregroundStyle(theme.stage.primaryButtonText)
                     .padding(.horizontal, 11)
                     .padding(.vertical, 4.5)
-                    .background(Color.white.opacity(0.94), in: Capsule())
+                    .background {
+                        if theme.stage.usePillPrimaryButton {
+                            Capsule().fill(theme.stage.primaryButtonFill)
+                        } else {
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(theme.stage.primaryButtonFill)
+                        }
+                    }
             }
             .buttonStyle(.plain)
             .fixedSize()
