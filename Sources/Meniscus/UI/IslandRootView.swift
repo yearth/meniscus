@@ -65,7 +65,17 @@ struct IslandRootView: View {
         let accent = theme.resolvedAccent(from: latest?.accentHex ?? controller.activeGlowHex)
 
         return HStack(spacing: 7) {
-            if theme.icon.prefersPixelMascot && controller.pixelMascot != .none {
+            if let media = controller.mediaState, controller.unreadCount == 0 {
+                // Keep the signature flowing water-ripple pixel wave on the left in music mode
+                // (flows while playing, calms softly when paused across all themes)
+                PixelSpriteView(
+                    style: controller.pixelMascot == .none ? .ripple : controller.pixelMascot,
+                    accentColor: theme.resolvedAccent(from: media.isPlaying ? "#60A5FA" : "#94A3B8"),
+                    hasUnread: media.isPlaying,
+                    followAccentColor: true,
+                    animate: controller.animationsEnabled && media.isPlaying
+                )
+            } else if theme.icon.prefersPixelMascot && controller.pixelMascot != .none {
                 PixelSpriteView(
                     style: controller.pixelMascot,
                     accentColor: accent,
@@ -108,6 +118,8 @@ struct IslandRootView: View {
                 Spacer(minLength: 2)
 
                 countBadge("\(controller.unreadCount)", accent: accent, theme: theme)
+            } else if let media = controller.mediaState {
+                idleMusicContent(media: media, theme: theme)
             } else {
                 Text("Meniscus")
                     .font(.system(size: 10.5, weight: .medium, design: theme.icon.prefersPixelMascot ? .rounded : .default))
@@ -127,6 +139,104 @@ struct IslandRootView: View {
         }
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private func idleMusicContent(media: MediaPlaybackState, theme: IslandTheme) -> some View {
+        let lyricText = controller.idleMusicDisplayText
+        let musicAccent = theme.resolvedAccent(from: media.isPlaying ? "#60A5FA" : "#94A3B8")
+        let progressRatio: CGFloat = media.duration > 0
+            ? CGFloat(min(max(controller.mediaElapsed / media.duration, 0), 1))
+            : 0
+
+        if let artwork = controller.mediaArtwork {
+            Image(nsImage: artwork)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fill)
+                .frame(width: 14, height: 14)
+                .clipShape(RoundedRectangle(cornerRadius: 3.5, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                        .strokeBorder(theme.stage.controlBorder, lineWidth: 0.5)
+                }
+        }
+
+        Rectangle()
+            .fill(theme.stage.dividerCenterColor)
+            .frame(width: 1, height: 10)
+
+        // Center: symmetrically balanced lyric ticker + ultra-thin playback progress filament underneath
+        ZStack(alignment: .bottom) {
+            LyricTickerView(
+                text: lyricText,
+                textColor: theme.stage.primaryText.opacity(media.isPlaying ? 0.92 : 0.60),
+                isPlaying: media.isPlaying
+            )
+            .id(lyricText)
+            .transition(.asymmetric(
+                insertion: .move(edge: .bottom).combined(with: .opacity),
+                removal: .move(edge: .top).combined(with: .opacity)
+            ))
+            .padding(.bottom, media.duration > 0 ? 2.5 : 0)
+
+            if media.duration > 0 {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(theme.stage.dividerCenterColor.opacity(0.85))
+                            .frame(height: 1.5)
+                        Capsule()
+                            .fill(musicAccent.opacity(media.isPlaying ? 0.78 : 0.42))
+                            .frame(width: max(3, geo.size.width * progressRatio), height: 1.5)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                }
+                .frame(height: 2)
+                .padding(.horizontal, 6)
+            }
+        }
+        .frame(minWidth: 40, maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+        .animation(.easeOut(duration: 0.24), value: lyricText)
+
+        Rectangle()
+            .fill(theme.stage.dividerCenterColor)
+            .frame(width: 1, height: 10)
+
+        // Right: refined 3-button transport cluster (center play/pause slightly prominent)
+        HStack(spacing: 1) {
+            idleMusicButton("backward.fill", size: 8.5, opacity: 0.72, help: "上一首", theme: theme) {
+                controller.previousTrack()
+            }
+            idleMusicButton(media.isPlaying ? "pause.fill" : "play.fill", size: 9.5, opacity: 0.94, help: media.isPlaying ? "暂停" : "播放", theme: theme) {
+                controller.togglePlayPause()
+            }
+            idleMusicButton("forward.fill", size: 8.5, opacity: 0.72, help: "下一首", theme: theme) {
+                controller.nextTrack()
+            }
+        }
+        .fixedSize()
+        .layoutPriority(2)
+    }
+
+    private func idleMusicButton(
+        _ systemName: String,
+        size: CGFloat,
+        opacity: Double,
+        help: String,
+        theme: IslandTheme,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: size, weight: .semibold))
+                .foregroundStyle(theme.stage.primaryText.opacity(opacity))
+                .frame(width: 18, height: 18)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
     }
 
     @ViewBuilder

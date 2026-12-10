@@ -122,8 +122,17 @@ struct HistoryPanelView: View {
                 }
             }
 
-            // Quick tools (includes one-click theme switch)
+            // Quick tools (includes music/notice stage toggle & one-click theme switch)
             HStack(spacing: 4) {
+                if controller.hasActiveMedia {
+                    topIconButton(
+                        systemName: "music.note",
+                        active: controller.expandedFocus == .music,
+                        help: controller.expandedFocus == .music ? "切回通知详情" : "查看正在播放"
+                    ) {
+                        controller.toggleExpandedFocus()
+                    }
+                }
                 topIconButton(
                     systemName: "circle.lefthalf.filled",
                     active: false,
@@ -211,7 +220,9 @@ struct HistoryPanelView: View {
 
     @ViewBuilder
     private var focusStage: some View {
-        if let notice = controller.selectedNotice {
+        if controller.expandedFocus == .music, controller.hasActiveMedia {
+            NowPlayingStageView(controller: controller)
+        } else if let notice = controller.selectedNotice {
             let accent = theme.resolvedAccent(from: notice.accentHex)
             ZStack(alignment: .topLeading) {
                 if theme.stage.enableNoticeGlowAura {

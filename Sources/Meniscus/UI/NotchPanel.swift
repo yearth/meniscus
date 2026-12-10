@@ -211,10 +211,25 @@ final class NotchWindowController {
         )
     }
 
+    /// Right-hand mini transport control zone inside the collapsed idle music bar.
+    /// Pointer clicks here trigger prev/play-pause/next directly without expanding the drawer.
+    private func idleMusicControlsScreenRect() -> CGRect {
+        let surface = activeSurfaceScreenRect()
+        guard surface.width > 120 else { return .zero }
+        let controlsWidth: CGFloat = 66
+        return CGRect(
+            x: surface.maxX - controlsWidth - 12,
+            y: surface.minY,
+            width: controlsWidth,
+            height: surface.height
+        )
+    }
+
     private func handlePointerMove(_ point: NSPoint) {
         if controller.isHiddenIdle {
             hoverOpenTask?.cancel()
             hoverOpenTask = nil
+            panel?.ignoresMouseEvents = true
             return
         }
 
@@ -224,14 +239,25 @@ final class NotchWindowController {
         switch controller.mode {
         case .idle:
             hoverCloseTask?.cancel()
+            if controller.isShowingIdleMusic && idleMusicControlsScreenRect().insetBy(dx: -2, dy: -2).contains(point) {
+                // Keep collapsed bar interactive ONLY over the mini transport buttons; cancel hover-open
+                hoverOpenTask?.cancel()
+                hoverOpenTask = nil
+                panel?.ignoresMouseEvents = false
+                return
+            }
+            panel?.ignoresMouseEvents = true
             if inside {
                 if hoverOpenTask == nil {
                     hoverOpenTask = Task { [weak self] in
                         try? await Task.sleep(for: .milliseconds(260))
                         guard !Task.isCancelled, let self else { return }
-                        let stillInside = self.activeSurfaceScreenRect().insetBy(dx: -12, dy: -10).contains(NSEvent.mouseLocation)
+                        let loc = NSEvent.mouseLocation
+                        let stillInside = self.activeSurfaceScreenRect().insetBy(dx: -12, dy: -10).contains(loc)
+                        let overControls = self.controller.isShowingIdleMusic
+                            && self.idleMusicControlsScreenRect().insetBy(dx: -2, dy: -2).contains(loc)
                         self.hoverOpenTask = nil
-                        if stillInside {
+                        if stillInside && !overControls {
                             self.controller.openExpanded()
                         }
                     }
@@ -274,6 +300,23 @@ final class NotchWindowController {
         let hitRect = activeSurfaceScreenRect().insetBy(dx: -6, dy: -6)
         switch controller.mode {
         case .idle:
+            if controller.isShowingIdleMusic {
+                let controlsRect = idleMusicControlsScreenRect()
+                if controlsRect.contains(point) {
+                    // Fallback dispatch if click arrived before mouseMoved toggled ignoresMouseEvents
+                    if panel?.ignoresMouseEvents == true {
+                        let rel = (point.x - controlsRect.minX) / max(controlsRect.width, 1)
+                        if rel < 0.33 {
+                            controller.previousTrack()
+                        } else if rel < 0.67 {
+                            controller.togglePlayPause()
+                        } else {
+                            controller.nextTrack()
+                        }
+                    }
+                    return
+                }
+            }
             if hitRect.contains(point) {
                 controller.openExpanded()
             }

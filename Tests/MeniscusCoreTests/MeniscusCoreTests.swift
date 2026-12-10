@@ -79,8 +79,34 @@ struct MeniscusSelfTest {
         check(IslandThemeCatalog.nextID(after: .swissFlat) == .paperMinimal, "cycle advances from flat to paper")
         check(IslandThemeCatalog.nextID(after: .paperMinimal) == .obsidianLiquid, "cycle wraps back to obsidian")
 
+        // 8. LRC parser & timeline active line lookup
+        let sampleLRC = """
+        [ti:晴天]
+        [offset:0]
+        [00:05.00] 故事的小黄花
+        [00:10.50][00:25.00] 从出生那年就飘着
+        [00:15.250] 童年的荡秋千
+        """
+        let parsed = LRCParser.parse(sampleLRC)
+        check(parsed.count == 4, "LRC parser expands multi-timestamp lines (got \(parsed.count))")
+        check(parsed.first?.text == "故事的小黄花", "LRC parser sorts by time")
+        check(LRCParser.activeLineIndex(in: parsed, at: 1.0) == nil, "before first lyric returns nil")
+        check(LRCParser.activeLineIndex(in: parsed, at: 11.0) == 1, "active lyric index matches elapsed time")
+        check(LRCParser.activeLineIndex(in: parsed, at: 26.0) == 3, "repeated chorus timestamp resolves at end")
+
+        let track = MediaPlaybackState(
+            title: "回答",
+            artist: "建坤YOUNG",
+            duration: 150,
+            elapsedTime: 20,
+            timestamp: Date(timeIntervalSince1970: 2_000),
+            playbackRate: 1.0,
+            isPlaying: true
+        )
+        check(abs(track.estimatedElapsed(at: Date(timeIntervalSince1970: 2_012)) - 32.0) < 0.01, "media elapsed advances while playing")
+
         if failures.isEmpty {
-            print("ALL 30 MeniscusCore checks PASSED.")
+            print("ALL 36 MeniscusCore checks PASSED.")
         } else {
             fputs("\(failures.count) checks FAILED.\n", stderr)
             exit(1)

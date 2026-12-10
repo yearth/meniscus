@@ -9,6 +9,11 @@ public enum IslandDisplayMode: Equatable {
     case expanded
 }
 
+public enum ExpandedFocusMode: Equatable {
+    case notices
+    case music
+}
+
 @MainActor
 @Observable
 public final class IslandController {
@@ -64,6 +69,25 @@ public final class IslandController {
     public var unreadCount: Int = 0
     public var latestUnreadNotice: NoticeEvent? = nil
     public var unreadBadgeSources: [NoticeEvent] = []
+
+    // Active Now Playing & synced lyrics state
+    public var mediaState: MediaPlaybackState? = nil
+    public var mediaArtwork: NSImage? = nil
+    public var lyricLines: [LyricLine] = []
+    public var isLoadingLyrics: Bool = false
+    public var mediaElapsed: Double = 0
+    public var activeLyricIndex: Int? = nil
+    public var expandedFocus: ExpandedFocusMode = .notices
+
+    public var onTogglePlayPause: (() -> Void)?
+    public var onNextTrack: (() -> Void)?
+    public var onPreviousTrack: (() -> Void)?
+    public var onSeekMedia: ((Double) -> Void)?
+
+    private let lyricsService = LyricsService()
+    private var lyricsFetchTask: Task<Void, Never>?
+    private var mediaTickerTask: Task<Void, Never>?
+    private var lastMediaTrackKey: String = ""
 
     // Base screen notch geometry
     public var baseNotchSize: CGSize = CGSize(width: 204, height: 24)
@@ -148,12 +172,16 @@ public final class IslandController {
                 return CGSize(width: 96, height: 2)
             }
             let unreadWidth = max(baseNotchSize.width + 116, 320)
+            let musicWidth = max(baseNotchSize.width + 130, 334)
             if hasPhysicalNotch {
-                return unreadCount > 0
-                    ? CGSize(width: max(baseNotchSize.width + 136, 336), height: baseNotchSize.height)
+                if unreadCount > 0 {
+                    return CGSize(width: max(baseNotchSize.width + 136, 336), height: baseNotchSize.height)
+                }
+                return hasActiveMedia
+                    ? CGSize(width: max(baseNotchSize.width + 144, 344), height: baseNotchSize.height)
                     : baseNotchSize
             }
-            if isIdleCollapsed {
+            if isIdleCollapsed && !hasActiveMedia {
                 switch idleAppearance {
                 case .notch:
                     return unreadCount > 0
@@ -165,8 +193,11 @@ public final class IslandController {
                     return CGSize(width: 96, height: 2)
                 }
             }
-            return unreadCount > 0
-                ? CGSize(width: unreadWidth, height: baseNotchSize.height)
+            if unreadCount > 0 {
+                return CGSize(width: unreadWidth, height: baseNotchSize.height)
+            }
+            return hasActiveMedia
+                ? CGSize(width: musicWidth, height: baseNotchSize.height)
                 : baseNotchSize
         case .banner:
             let w = max(baseNotchSize.width + 176, 384)
@@ -176,17 +207,43 @@ public final class IslandController {
         }
     }
 
+    public var hasActiveMedia: Bool {
+        mediaState != nil
+    }
+
+    public var isShowingIdleMusic: Bool {
+        guard case .idle = mode else { return false }
+        return unreadCount == 0 && hasActiveMedia && !isHiddenIdle && !isIndicatorIdle
+    }
+
+    public var currentLyricText: String? {
+        guard let idx = activeLyricIndex, idx >= 0, idx < lyricLines.count else { return nil }
+        return lyricLines[idx].text
+    }
+
+    public var nextLyricText: String? {
+        guard let idx = activeLyricIndex, idx + 1 < lyricLines.count else { return nil }
+        return lyricLines[idx + 1].text
+    }
+
+    public var idleMusicDisplayText: String {
+        if let lyric = currentLyricText, !lyric.isEmpty {
+            return lyric
+        }
+        return mediaState?.trackSummary ?? ""
+    }
+
     public var isHiddenIdle: Bool {
         guard case .idle = mode else { return false }
         if hideInFullScreen && isFullScreenActive { return true }
-        if !hasPhysicalNotch, isIdleCollapsed, idleAppearance == .hidden {
+        if !hasPhysicalNotch, !hasActiveMedia, isIdleCollapsed, idleAppearance == .hidden {
             return true
         }
         return false
     }
 
     public var isIndicatorIdle: Bool {
-        if case .idle = mode, !hasPhysicalNotch, isIdleCollapsed, idleAppearance == .indicator {
+        if case .idle = mode, !hasPhysicalNotch, !hasActiveMedia, isIdleCollapsed, idleAppearance == .indicator {
             return true
         }
         return false
@@ -274,6 +331,11 @@ public final class IslandController {
         guard mode != .expanded else { return }
         if case .banner(let active) = mode {
             selectedNoticeId = active.id
+            expandedFocus = .notices
+        } else if unreadCount == 0 && hasActiveMedia {
+            expandedFocus = .music
+        } else {
+            expandedFocus = .notices
         }
         ensureValidSelection()
         mode = .expanded
@@ -283,6 +345,7 @@ public final class IslandController {
 
     public func selectNotice(_ notice: NoticeEvent) {
         selectedNoticeId = notice.id
+        expandedFocus = .notices
         if notice.unread {
             engine.markRead(id: notice.id)
             syncSnapshot()
@@ -304,6 +367,121 @@ public final class IslandController {
 
     public func cycleTheme() {
         themeId = ThemeRegistry.next(after: themeId).id
+    }
+
+    // MARK: - Now Playing & Lyrics
+
+    public func updateMedia(state: MediaPlaybackState?, artwork: NSImage?) {
+        mediaState = state
+        mediaArtwork = artwork
+
+        guard let state else {
+            lyricsFetchTask?.cancel()
+            mediaTickerTask?.cancel()
+            lyricLines = []
+            activeLyricIndex = nil
+            mediaElapsed = 0
+            isLoadingLyrics = false
+            lastMediaTrackKey = ""
+            if expandedFocus == .music {
+                expandedFocus = .notices
+            }
+            syncIdleSizeIfNeeded()
+            return
+        }
+
+        let elapsed = state.estimatedElapsed()
+        mediaElapsed = elapsed
+
+        if state.trackKey != lastMediaTrackKey {
+            lastMediaTrackKey = state.trackKey
+            lyricLines = []
+            activeLyricIndex = nil
+            isLoadingLyrics = true
+            lyricsFetchTask?.cancel()
+            let key = state.trackKey
+            let snapshot = state
+            lyricsFetchTask = Task { [weak self] in
+                guard let self else { return }
+                let fetched = await self.lyricsService.fetchLyrics(for: snapshot)
+                guard !Task.isCancelled, self.mediaState?.trackKey == key else { return }
+                self.lyricLines = fetched
+                self.isLoadingLyrics = false
+                self.refreshLyricCursor()
+            }
+        } else {
+            refreshLyricCursor()
+        }
+
+        if state.isPlaying {
+            startMediaTickerIfNeeded()
+        } else {
+            mediaTickerTask?.cancel()
+            mediaTickerTask = nil
+        }
+
+        syncIdleSizeIfNeeded()
+    }
+
+    public func toggleExpandedFocus() {
+        guard hasActiveMedia else {
+            expandedFocus = .notices
+            return
+        }
+        expandedFocus = (expandedFocus == .music) ? .notices : .music
+    }
+
+    public func togglePlayPause() {
+        onTogglePlayPause?()
+    }
+
+    public func nextTrack() {
+        onNextTrack?()
+    }
+
+    public func previousTrack() {
+        onPreviousTrack?()
+    }
+
+    public func seekMedia(to seconds: Double) {
+        mediaElapsed = max(0, seconds)
+        refreshLyricCursor()
+        onSeekMedia?(seconds)
+    }
+
+    public func openMediaPlayerApp() {
+        guard let bid = mediaState?.bundleIdentifier, !bid.isEmpty else { return }
+        collapseToIdle()
+        _ = AppActivator.raiseOrReopenApp(bundleIdentifier: bid)
+    }
+
+    private func startMediaTickerIfNeeded() {
+        guard mediaTickerTask == nil else { return }
+        mediaTickerTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(300))
+                guard !Task.isCancelled, let self else { return }
+                guard let state = self.mediaState, state.isPlaying else {
+                    self.mediaTickerTask = nil
+                    return
+                }
+                self.mediaElapsed = state.estimatedElapsed()
+                self.refreshLyricCursor()
+            }
+        }
+    }
+
+    private func refreshLyricCursor() {
+        activeLyricIndex = LRCParser.activeLineIndex(in: lyricLines, at: mediaElapsed)
+    }
+
+    private func syncIdleSizeIfNeeded() {
+        if case .idle = mode {
+            let desired = targetSurfaceSize
+            if abs(desired.width - toSize.width) > 0.5 || abs(desired.height - toSize.height) > 0.5 {
+                triggerSurfaceTransition(to: desired, opening: desired.width > toSize.width)
+            }
+        }
     }
 
     public var selectedNotice: NoticeEvent? {
@@ -346,6 +524,11 @@ public final class IslandController {
         syncSnapshot()
         collapseToIdle()
         AppActivator.openTargetApp(for: notice)
+    }
+
+    public func markRead(id: UUID) {
+        engine.markRead(id: id)
+        syncSnapshot()
     }
 
     public func markAllRead() {

@@ -11,6 +11,7 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
     private var socketBridge: SocketBridge?
     private let codexHooks = CodexHookManager()
     private let agyHooks = AntigravityHookManager()
+    private let nowPlaying = NowPlayingService()
     private let watchedSources: [any NoticeSource] = [T3CodeSource(), MacAppNoticeSource(profile: .wechat)]
 
     static func main() {
@@ -29,24 +30,32 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
         startSources()
         setupStatusBar()
 
-        // Gentle welcome ripple on launch so the user immediately sees the meniscus alive
+        // Gentle welcome ripple on launch so the user immediately sees the meniscus alive;
+        // auto-mark it read after its banner dismisses so idle music mode surfaces immediately.
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(450))
-            self?.controller.receive(NoticePayload(
+            guard let self else { return }
+            self.controller.receive(NoticePayload(
                 sourceId: "meniscus",
                 sourceName: "Meniscus",
                 title: "Meniscus 已就绪",
-                body: "悬停或点击顶边展开 · 菜单栏可配置 Codex 与微信",
+                body: "悬停或点击顶边展开 · 菜单栏可配置 Agent、微信与音乐监听",
                 level: .flash,
                 category: .info,
-                accentHex: "#60A5FA"
+                accentHex: "#60A5FA",
+                conversationKey: "meniscus-welcome"
             ))
+            try? await Task.sleep(for: .milliseconds(4200))
+            if let welcome = self.controller.notices.first(where: { $0.conversationKey == "meniscus-welcome" && $0.unread }) {
+                self.controller.markRead(id: welcome.id)
+            }
         }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         notchWindowController?.tearDown()
         socketBridge?.stop()
+        nowPlaying.stop()
         for source in watchedSources {
             source.stop()
         }
@@ -62,6 +71,14 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
         }
         bridge.start()
         self.socketBridge = bridge
+
+        controller.onTogglePlayPause = { [weak self] in self?.nowPlaying.togglePlayPause() }
+        controller.onNextTrack = { [weak self] in self?.nowPlaying.nextTrack() }
+        controller.onPreviousTrack = { [weak self] in self?.nowPlaying.previousTrack() }
+        controller.onSeekMedia = { [weak self] seconds in self?.nowPlaying.seek(to: seconds) }
+        nowPlaying.start { [weak self] state, artwork in
+            self?.controller.updateMedia(state: state, artwork: artwork)
+        }
 
         for source in watchedSources {
             source.start { [weak self] payload in
@@ -101,6 +118,7 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         addCodexHookItem(to: menu)
         addAntigravityHookItem(to: menu)
+        addNowPlayingItem(to: menu)
         addWatchedSourceItems(to: menu)
         addAccessibilityItem(to: menu)
         menu.addItem(.separator())
@@ -236,6 +254,13 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
             item.state = source.isEnabled ? .on : .off
             menu.addItem(item)
         }
+    }
+
+    private func addNowPlayingItem(to menu: NSMenu) {
+        let item = NSMenuItem(title: "音乐与歌词监听（\(nowPlaying.diagnosticSummary)）", action: #selector(toggleNowPlaying), keyEquivalent: "")
+        item.target = self
+        item.state = nowPlaying.isEnabled ? .on : .off
+        menu.addItem(item)
     }
 
     private func addAccessibilityItem(to menu: NSMenu) {
@@ -382,6 +407,11 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
         guard let id = sender.representedObject as? String,
               let source = watchedSources.first(where: { $0.id == id }) else { return }
         source.isEnabled.toggle()
+        rebuildMenu()
+    }
+
+    @objc private func toggleNowPlaying() {
+        nowPlaying.isEnabled.toggle()
         rebuildMenu()
     }
 
