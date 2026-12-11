@@ -49,7 +49,7 @@ func sendPayload(_ payload: NoticePayload) -> Bool {
 
 func runControl(args: [String]) -> Int32 {
     guard let action = args.first, !action.isEmpty else {
-        fputs("Usage: meniscus-notify ctl <expand|collapse|toggle|theme|focus|read-all|clear> [value]\n", stderr)
+        fputs("Usage: meniscus-notify ctl <expand|collapse|toggle|settings|close-settings|theme|focus|read-all|clear> [value]\n", stderr)
         return 1
     }
     var dict: [String: String] = ["action": action]

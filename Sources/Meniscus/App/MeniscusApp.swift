@@ -5,7 +5,9 @@ import MeniscusCore
 @MainActor
 final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
     private let controller = IslandController()
+    private lazy var controlPanelStore = ControlPanelStore(controller: controller)
     private var notchWindowController: NotchWindowController?
+    private var controlPanelWindowController: ControlPanelWindowController?
     private var statusItem: NSStatusItem?
     private let statusMenu = NSMenu()
     private var socketBridge: SocketBridge?
@@ -23,12 +25,16 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        setupMainMenu()
+        setupControlPanel()
+
         let notchWC = NotchWindowController(controller: controller)
         self.notchWindowController = notchWC
         notchWC.show()
 
         startSources()
-        setupStatusBar()
+        syncStatusBarVisibility()
+        refreshControlPanelSnapshot()
 
         // Gentle welcome ripple on launch so the user immediately sees the meniscus alive;
         // auto-mark it read after its banner dismisses so idle music mode surfaces immediately.
@@ -39,7 +45,7 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
                 sourceId: "meniscus",
                 sourceName: "Meniscus",
                 title: "Meniscus 已就绪",
-                body: "悬停或点击顶边展开 · 菜单栏可配置 Agent、微信与音乐监听",
+                body: "悬停或点击顶边展开 · 点击 ⚙ 或按 ⌘, 打开控制面板",
                 level: .flash,
                 category: .info,
                 accentHex: "#60A5FA",
@@ -53,12 +59,115 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        controlPanelWindowController?.tearDown()
         notchWindowController?.tearDown()
         socketBridge?.stop()
         nowPlaying.stop()
         for source in watchedSources {
             source.stop()
         }
+    }
+
+    // MARK: - Main Menu (Standard macOS Shortcuts: ⌘, / ⌘W / ⌘Q)
+
+    private func setupMainMenu() {
+        let mainMenu = NSMenu()
+
+        // App menu
+        let appMenuItem = NSMenuItem()
+        let appMenu = NSMenu(title: "Meniscus")
+        let settingsItem = NSMenuItem(title: "控制面板…", action: #selector(openControlPanel), keyEquivalent: ",")
+        settingsItem.target = self
+        appMenu.addItem(settingsItem)
+        appMenu.addItem(.separator())
+        let hideItem = NSMenuItem(title: "隐藏 Meniscus", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(hideItem)
+        let quitItem = NSMenuItem(title: "退出 Meniscus", action: #selector(quitApp), keyEquivalent: "q")
+        quitItem.target = self
+        appMenu.addItem(quitItem)
+        appMenuItem.submenu = appMenu
+        mainMenu.addItem(appMenuItem)
+
+        // Edit menu (so standard copy / select-all work cleanly inside windows)
+        let editMenuItem = NSMenuItem()
+        let editMenu = NSMenu(title: "编辑")
+        editMenu.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenuItem.submenu = editMenu
+        mainMenu.addItem(editMenuItem)
+
+        // Window menu
+        let windowMenuItem = NSMenuItem()
+        let windowMenu = NSMenu(title: "窗口")
+        windowMenu.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowMenuItem.submenu = windowMenu
+        mainMenu.addItem(windowMenuItem)
+
+        NSApp.mainMenu = mainMenu
+    }
+
+    // MARK: - Control Panel
+
+    private func setupControlPanel() {
+        let store = controlPanelStore
+        store.onShowMenuBarIconChanged = { [weak self] _ in
+            self?.syncStatusBarVisibility()
+        }
+        store.onSetWatchedSourceEnabled = { [weak self] id, enabled in
+            self?.setWatchedSource(id: id, enabled: enabled)
+        }
+        store.onSetNowPlayingEnabled = { [weak self] enabled in
+            self?.setNowPlaying(enabled: enabled)
+        }
+        store.onInstallCodexHooks = { [weak self] in
+            self?.installCodexHooks()
+        }
+        store.onUninstallCodexHooks = { [weak self] in
+            self?.uninstallCodexHooks()
+        }
+        store.onInstallAgyHooks = { [weak self] in
+            self?.installAgyHooks()
+        }
+        store.onUninstallAgyHooks = { [weak self] in
+            self?.uninstallAgyHooks()
+        }
+        store.onRequestAccessibility = { [weak self] in
+            self?.requestAccessibility()
+        }
+        store.onRefreshSnapshot = { [weak self] in
+            self?.refreshControlPanelSnapshot()
+        }
+        store.onQuitApp = { [weak self] in
+            self?.quitApp()
+        }
+
+        controlPanelWindowController = ControlPanelWindowController(store: store)
+        controller.onOpenSettings = { [weak self] in
+            self?.showControlPanel(tab: nil)
+        }
+    }
+
+    private func showControlPanel(tab: ControlPanelTab? = nil) {
+        refreshControlPanelSnapshot()
+        controlPanelWindowController?.show(tab: tab)
+    }
+
+    private func refreshControlPanelSnapshot() {
+        let store = controlPanelStore
+        if let t3 = watchedSources.first(where: { $0.id == "t3" }) {
+            store.t3Enabled = t3.isEnabled
+            store.t3Summary = t3.diagnosticSummary
+        }
+        if let wechat = watchedSources.first(where: { $0.id == "wechat" }) {
+            store.wechatEnabled = wechat.isEnabled
+            store.wechatSummary = wechat.diagnosticSummary
+        }
+        store.nowPlayingEnabled = nowPlaying.isEnabled
+        store.nowPlayingSummary = nowPlaying.diagnosticSummary
+        store.mediaControlInstalled = NowPlayingService.resolveBinaryPath() != nil
+        store.codexStatus = codexHooks.checkStatus()
+        store.agyStatus = agyHooks.checkStatus()
+        store.accessibilityTrusted = MacAppNoticeSource.isAccessibilityTrusted
     }
 
     // MARK: - Sources
@@ -85,6 +194,7 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
         controller.onSeekMedia = { [weak self] seconds in self?.nowPlaying.seek(to: seconds) }
         nowPlaying.start { [weak self] state, artwork in
             self?.controller.updateMedia(state: state, artwork: artwork)
+            self?.controlPanelStore.nowPlayingSummary = self?.nowPlaying.diagnosticSummary ?? ""
         }
 
         for source in watchedSources {
@@ -94,61 +204,49 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    // MARK: - Menu Bar
+    // MARK: - Slim Hideable Menu Bar
 
-    private func setupStatusBar() {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        if let button = item.button {
-            button.image = NSImage(systemSymbolName: "drop.halffull", accessibilityDescription: "Meniscus")
-            button.image?.isTemplate = true
+    private func syncStatusBarVisibility() {
+        if controlPanelStore.showMenuBarIcon {
+            guard statusItem == nil else { return }
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+            if let button = item.button {
+                button.image = NSImage(systemSymbolName: "drop.halffull", accessibilityDescription: "Meniscus")
+                button.image?.isTemplate = true
+            }
+            statusMenu.delegate = self
+            item.menu = statusMenu
+            self.statusItem = item
+            populateMenu(statusMenu)
+        } else if let existing = statusItem {
+            NSStatusBar.system.removeStatusItem(existing)
+            self.statusItem = nil
         }
-        statusMenu.delegate = self
-        item.menu = statusMenu
-        self.statusItem = item
-        populateMenu(statusMenu)
     }
 
     private func rebuildMenu() {
+        guard statusItem != nil else { return }
         populateMenu(statusMenu)
     }
 
     private func populateMenu(_ menu: NSMenu) {
         menu.removeAllItems()
 
-        addIslandToggle(to: menu)
-        menu.addItem(.separator())
-        addDemoMenu(to: menu)
-        addThemeMenu(to: menu)
-        addIdleAppearanceMenu(to: menu)
-        addPixelMascotMenu(to: menu)
-        addDisplayOptions(to: menu)
-        menu.addItem(.separator())
-        addCodexHookItem(to: menu)
-        addAntigravityHookItem(to: menu)
-        addNowPlayingItem(to: menu)
-        addWatchedSourceItems(to: menu)
-        addAccessibilityItem(to: menu)
-        menu.addItem(.separator())
-        addQuitItem(to: menu)
-    }
-
-    private func addIslandToggle(to menu: NSMenu) {
         let toggleItem = NSMenuItem(title: "展开 / 收起灵动岛", action: #selector(toggleIsland), keyEquivalent: "")
         toggleItem.target = self
         menu.addItem(toggleItem)
-    }
 
-    private func addDemoMenu(to menu: NSMenu) {
-        let demoMenu = NSMenu()
-        addDemoItem(to: demoMenu, title: "T3 Code 任务完成（黑曜银光）", kind: "t3-done")
-        addDemoItem(to: demoMenu, title: "Antigravity 任务完成（星云靛蓝）", kind: "agy-done")
-        addDemoItem(to: demoMenu, title: "Codex 任务完成（冰蓝液态）", kind: "codex-done")
-        addDemoItem(to: demoMenu, title: "Codex 等待审批（琥珀常驻）", kind: "codex-approval")
-        addDemoItem(to: demoMenu, title: "微信新消息（翠绿波纹）", kind: "wechat")
-        addDemoItem(to: demoMenu, title: "弯液面微光测试", kind: "default")
-        let demoRoot = NSMenuItem(title: "发送测试通知", action: nil, keyEquivalent: "")
-        demoRoot.submenu = demoMenu
-        menu.addItem(demoRoot)
+        addThemeMenu(to: menu)
+
+        menu.addItem(.separator())
+
+        let settingsItem = NSMenuItem(title: "控制面板…", action: #selector(openControlPanel), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+
+        let quitItem = NSMenuItem(title: "退出 Meniscus", action: #selector(quitApp), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
     }
 
     private func addThemeMenu(to menu: NSMenu) {
@@ -165,140 +263,14 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(themeRoot)
     }
 
-    private func addIdleAppearanceMenu(to menu: NSMenu) {
-        let idleMenu = NSMenu()
-        for style in IdleAppearance.allCases {
-            let entry = NSMenuItem(title: style.displayName, action: #selector(selectIdleAppearance(_:)), keyEquivalent: "")
-            entry.target = self
-            entry.representedObject = style.rawValue
-            entry.state = controller.idleAppearance == style ? .on : .off
-            idleMenu.addItem(entry)
-        }
-        let idleRoot = NSMenuItem(title: "闲置形态（外接屏）", action: nil, keyEquivalent: "")
-        idleRoot.submenu = idleMenu
-        menu.addItem(idleRoot)
-    }
-
-    private func addPixelMascotMenu(to menu: NSMenu) {
-        let mascotMenu = NSMenu()
-        for style in PixelMascotStyle.allCases {
-            let entry = NSMenuItem(title: style.displayName, action: #selector(selectPixelMascot(_:)), keyEquivalent: "")
-            entry.target = self
-            entry.representedObject = style.rawValue
-            entry.state = controller.pixelMascot == style ? .on : .off
-            mascotMenu.addItem(entry)
-        }
-        let mascotRoot = NSMenuItem(title: "收起态像素动画", action: nil, keyEquivalent: "")
-        mascotRoot.submenu = mascotMenu
-        menu.addItem(mascotRoot)
-    }
-
-    private func addDisplayOptions(to menu: NSMenu) {
-        let animItem = NSMenuItem(title: "启用液态与弹簧动效", action: #selector(toggleAnimations), keyEquivalent: "")
-        animItem.target = self
-        animItem.state = controller.animationsEnabled ? .on : .off
-        menu.addItem(animItem)
-
-        let fullScreenItem = NSMenuItem(title: "全屏时自动隐藏（新消息短暂弹出）", action: #selector(toggleFullScreenHide), keyEquivalent: "")
-        fullScreenItem.target = self
-        fullScreenItem.state = controller.hideInFullScreen ? .on : .off
-        menu.addItem(fullScreenItem)
-    }
-
-    private func addCodexHookItem(to menu: NSMenu) {
-        let codexStatus = codexHooks.checkStatus()
-        let codexTitle: String
-        let codexAction: Selector?
-        switch codexStatus {
-        case .notDetected:
-            codexTitle = "Codex：未检测到 ~/.codex"
-            codexAction = nil
-        case .notInstalled:
-            codexTitle = "Codex：安装 ~/.codex/hooks.json 钩子"
-            codexAction = #selector(installCodexHooks)
-        case .installed:
-            codexTitle = "Codex：已安装钩子（点击卸载）"
-            codexAction = #selector(uninstallCodexHooks)
-        case .invalidJSON:
-            codexTitle = "Codex：hooks.json 格式异常（请手动检查）"
-            codexAction = nil
-        }
-        let codexItem = NSMenuItem(title: codexTitle, action: codexAction, keyEquivalent: "")
-        codexItem.target = self
-        if codexStatus == .installed { codexItem.state = .on }
-        menu.addItem(codexItem)
-    }
-
-    private func addAntigravityHookItem(to menu: NSMenu) {
-        let agyStatus = agyHooks.checkStatus()
-        let agyTitle: String
-        let agyAction: Selector?
-        switch agyStatus {
-        case .notDetected:
-            agyTitle = "Antigravity (agy)：未检测到 ~/.gemini"
-            agyAction = nil
-        case .notInstalled:
-            agyTitle = "Antigravity (agy)：安装 ~/.gemini/config/hooks.json 钩子"
-            agyAction = #selector(installAgyHooks)
-        case .installed:
-            agyTitle = "Antigravity (agy)：已安装钩子（点击卸载）"
-            agyAction = #selector(uninstallAgyHooks)
-        case .invalidJSON:
-            agyTitle = "Antigravity (agy)：hooks.json 格式异常（请手动检查）"
-            agyAction = nil
-        }
-        let agyItem = NSMenuItem(title: agyTitle, action: agyAction, keyEquivalent: "")
-        agyItem.target = self
-        if agyStatus == .installed { agyItem.state = .on }
-        menu.addItem(agyItem)
-    }
-
-    private func addWatchedSourceItems(to menu: NSMenu) {
-        for source in watchedSources {
-            let item = NSMenuItem(title: "\(source.menuTitlePrefix)（\(source.diagnosticSummary)）", action: #selector(toggleWatchedSource(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = source.id
-            item.state = source.isEnabled ? .on : .off
-            menu.addItem(item)
-        }
-    }
-
-    private func addNowPlayingItem(to menu: NSMenu) {
-        let item = NSMenuItem(title: "音乐与歌词监听（\(nowPlaying.diagnosticSummary)）", action: #selector(toggleNowPlaying), keyEquivalent: "")
-        item.target = self
-        item.state = nowPlaying.isEnabled ? .on : .off
-        menu.addItem(item)
-    }
-
-    private func addAccessibilityItem(to menu: NSMenu) {
-        let axTrusted = MacAppNoticeSource.isAccessibilityTrusted
-        let axTitle = axTrusted ? "辅助功能权限：已授权" : "辅助功能权限：未授权（点击前往开启）"
-        let axItem = NSMenuItem(title: axTitle, action: axTrusted ? nil : #selector(requestAccessibility), keyEquivalent: "")
-        axItem.target = self
-        if axTrusted { axItem.state = .on }
-        menu.addItem(axItem)
-    }
-
-    private func addQuitItem(to menu: NSMenu) {
-        let quitItem = NSMenuItem(title: "退出 Meniscus", action: #selector(quitApp), keyEquivalent: "q")
-        quitItem.target = self
-        menu.addItem(quitItem)
-    }
-
-    private func addDemoItem(to menu: NSMenu, title: String, kind: String) {
-        let item = NSMenuItem(title: title, action: #selector(triggerDemo(_:)), keyEquivalent: "")
-        item.target = self
-        item.representedObject = kind
-        menu.addItem(item)
-    }
+    // MARK: - Actions
 
     @objc private func toggleIsland() {
         controller.toggleExpanded()
     }
 
-    @objc private func triggerDemo(_ sender: NSMenuItem) {
-        guard let kind = sender.representedObject as? String else { return }
-        controller.sendDemoNotice(kind: kind)
+    @objc private func openControlPanel() {
+        showControlPanel(tab: nil)
     }
 
     @objc private func selectTheme(_ sender: NSMenuItem) {
@@ -307,31 +279,18 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
         rebuildMenu()
     }
 
-    @objc private func selectIdleAppearance(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String,
-              let style = IdleAppearance(rawValue: raw) else { return }
-        controller.idleAppearance = style
-        rebuildMenu()
+    private func setWatchedSource(id: String, enabled: Bool) {
+        guard let source = watchedSources.first(where: { $0.id == id }) else { return }
+        source.isEnabled = enabled
+        refreshControlPanelSnapshot()
     }
 
-    @objc private func selectPixelMascot(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String,
-              let style = PixelMascotStyle(rawValue: raw) else { return }
-        controller.pixelMascot = style
-        rebuildMenu()
+    private func setNowPlaying(enabled: Bool) {
+        nowPlaying.isEnabled = enabled
+        refreshControlPanelSnapshot()
     }
 
-    @objc private func toggleAnimations() {
-        controller.animationsEnabled.toggle()
-        rebuildMenu()
-    }
-
-    @objc private func toggleFullScreenHide() {
-        controller.hideInFullScreen.toggle()
-        rebuildMenu()
-    }
-
-    @objc private func installCodexHooks() {
+    private func installCodexHooks() {
         do {
             try codexHooks.install()
             controller.receive(NoticePayload(
@@ -354,10 +313,10 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
                 accentHex: "#F87171"
             ))
         }
-        rebuildMenu()
+        refreshControlPanelSnapshot()
     }
 
-    @objc private func uninstallCodexHooks() {
+    private func uninstallCodexHooks() {
         try? codexHooks.uninstall()
         controller.receive(NoticePayload(
             sourceId: "codex",
@@ -367,10 +326,10 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
             level: .plain,
             category: .info
         ))
-        rebuildMenu()
+        refreshControlPanelSnapshot()
     }
 
-    @objc private func installAgyHooks() {
+    private func installAgyHooks() {
         do {
             try agyHooks.install()
             controller.receive(NoticePayload(
@@ -394,10 +353,10 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
                 accentHex: "#F87171"
             ))
         }
-        rebuildMenu()
+        refreshControlPanelSnapshot()
     }
 
-    @objc private func uninstallAgyHooks() {
+    private func uninstallAgyHooks() {
         try? agyHooks.uninstall()
         controller.receive(NoticePayload(
             sourceId: "agy",
@@ -407,19 +366,7 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
             level: .plain,
             category: .info
         ))
-        rebuildMenu()
-    }
-
-    @objc private func toggleWatchedSource(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String,
-              let source = watchedSources.first(where: { $0.id == id }) else { return }
-        source.isEnabled.toggle()
-        rebuildMenu()
-    }
-
-    @objc private func toggleNowPlaying() {
-        nowPlaying.isEnabled.toggle()
-        rebuildMenu()
+        refreshControlPanelSnapshot()
     }
 
     private func handleControlCommand(_ cmd: SocketControlCommand) {
@@ -430,6 +377,11 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
             controller.collapseToIdle()
         case "toggle":
             controller.toggleExpanded()
+        case "settings", "panel":
+            let tab = cmd.value.flatMap { ControlPanelTab(rawValue: $0.lowercased()) }
+            showControlPanel(tab: tab)
+        case "close-settings":
+            controlPanelWindowController?.close()
         case "theme":
             if let raw = cmd.value, !raw.isEmpty {
                 controller.themeId = IslandThemeCatalog.resolveID(raw, available: ThemeRegistry.all.map(\.id))
@@ -452,7 +404,7 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc private func requestAccessibility() {
+    private func requestAccessibility() {
         MacAppNoticeSource.promptAccessibilityPermission()
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)

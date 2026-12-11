@@ -161,6 +161,9 @@ final class NotchWindowController {
         switch mode {
         case .idle:
             panel?.ignoresMouseEvents = true
+            if panel?.isKeyWindow == true {
+                panel?.resignKey()
+            }
         case .banner, .expanded:
             panel?.ignoresMouseEvents = false
         }
@@ -182,16 +185,26 @@ final class NotchWindowController {
         }
 
         localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) { [weak self] event in
-            if event.type == .keyDown && event.keyCode == 53 { // Escape
-                Task { @MainActor in
-                    self?.controller.collapseToIdle(keyboard: true)
+            if event.type == .keyDown {
+                let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+                if flags == .command && event.charactersIgnoringModifiers == "," {
+                    Task { @MainActor in
+                        self?.controller.openSettings()
+                    }
+                    return nil
                 }
-                return nil
+                if event.keyCode == 53, event.window === self?.panel { // Escape inside notch panel
+                    Task { @MainActor in
+                        self?.controller.collapseToIdle(keyboard: true)
+                    }
+                    return nil
+                }
             }
             if event.type == .leftMouseDown {
                 let loc = NSEvent.mouseLocation
+                let isNotchEvent = (event.window === self?.panel)
                 Task { @MainActor in
-                    self?.handleLocalClick(loc)
+                    self?.handleLocalClick(loc, insideNotchWindow: isNotchEvent)
                 }
             }
             return event
@@ -329,11 +342,13 @@ final class NotchWindowController {
         }
     }
 
-    private func handleLocalClick(_ point: NSPoint) {
+    private func handleLocalClick(_ point: NSPoint, insideNotchWindow: Bool) {
         guard case .expanded = controller.mode else { return }
         let hitRect = activeSurfaceScreenRect().insetBy(dx: -6, dy: -6)
         if !hitRect.contains(point) {
             controller.collapseToIdle()
+        } else if insideNotchWindow {
+            panel?.makeKey()
         }
     }
 }

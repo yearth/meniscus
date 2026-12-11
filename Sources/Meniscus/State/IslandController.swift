@@ -83,6 +83,7 @@ public final class IslandController {
     public var onNextTrack: (() -> Void)?
     public var onPreviousTrack: (() -> Void)?
     public var onSeekMedia: ((Double) -> Void)?
+    public var onOpenSettings: (() -> Void)?
 
     private let lyricsService = LyricsService()
     private var lyricsFetchTask: Task<Void, Never>?
@@ -367,6 +368,11 @@ public final class IslandController {
 
     public func cycleTheme() {
         themeId = ThemeRegistry.next(after: themeId).id
+    }
+
+    public func openSettings() {
+        collapseToIdle()
+        onOpenSettings?()
     }
 
     // MARK: - Now Playing & Lyrics

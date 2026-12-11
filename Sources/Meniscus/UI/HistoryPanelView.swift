@@ -2,12 +2,14 @@ import MeniscusCore
 import SwiftUI
 
 /// Widescreen two-column stage driven declaratively by `controller.theme`:
-/// - Compact single-row top bar (brand companion + segmented source filters + quick tools + one-click theme switcher)
+/// - Minimal single-row top bar (brand + compact icon source filters + music/settings actions)
 /// - Left focus stage (either BrimDeck multi-stop NoticeGlow radial aura or Swiss flat matte card)
-/// - Right frameless feed where only the active/hovered item lifts softly off the dark surface
+/// - Right frameless feed with contextual list controls (`unreadOnly`, `markAllRead`, `clear`)
 struct HistoryPanelView: View {
     @Bindable var controller: IslandController
     @State private var hoveredNoticeId: UUID? = nil
+    @State private var hoveredFilterKey: String? = nil
+    @State private var hoveredFeedTool: String? = nil
     @State private var copiedNoticeId: UUID? = nil
 
     @MainActor private static let hhmmFormatter: DateFormatter = {
@@ -60,55 +62,33 @@ struct HistoryPanelView: View {
 
         return HStack(spacing: 8) {
             // Left: live pixel companion (obsidian) or minimal geometric status dot (flat) + brand
-            Button {
+            Group {
                 if theme.icon.prefersPixelMascot {
-                    controller.cyclePixelMascot()
+                    Button {
+                        controller.cyclePixelMascot()
+                    } label: {
+                        brandLabel(focusAccent: focusAccent, barCorner: barCorner)
+                    }
+                    .buttonStyle(.plain)
+                    .help("点击切换像素小动画")
                 } else {
-                    controller.cycleTheme()
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    if theme.icon.prefersPixelMascot && controller.pixelMascot != .none {
-                        PixelSpriteView(
-                            style: controller.pixelMascot,
-                            accentColor: focusAccent,
-                            hasUnread: controller.unreadCount > 0,
-                            followAccentColor: controller.selectedNotice != nil,
-                            animate: controller.animationsEnabled
-                        )
-                    } else if theme.icon.prefersPixelMascot {
-                        SourceIconView(sourceId: "meniscus", symbolName: "drop.fill", accentHex: "#60A5FA", size: 16, theme: theme)
-                    } else {
-                        Circle()
-                            .fill(controller.selectedNotice != nil ? focusAccent : theme.stage.mutedText)
-                            .frame(width: 6, height: 6)
-                    }
-                    Text("Meniscus")
-                        .font(.system(size: 11.5, weight: .semibold, design: theme.icon.prefersPixelMascot ? .rounded : .default))
-                        .foregroundStyle(theme.stage.primaryText.opacity(0.90))
-                }
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(theme.stage.segmentContainerFill, in: RoundedRectangle(cornerRadius: barCorner, style: .continuous))
-                .overlay {
-                    if !theme.stage.usePillPrimaryButton {
-                        RoundedRectangle(cornerRadius: barCorner, style: .continuous)
-                            .strokeBorder(theme.stage.controlBorder, lineWidth: 0.75)
-                    }
+                    brandLabel(focusAccent: focusAccent, barCorner: barCorner)
                 }
             }
-            .buttonStyle(.plain)
-            .help(theme.icon.prefersPixelMascot ? "点击切换像素小动画" : "当前主题：\(theme.displayName)（点击切换）")
 
             Spacer(minLength: 8)
 
-            // Right: segmented filter capsule
+            // Right: pure-icon segmented filter capsule (never truncates even with 5-6 sources)
             HStack(spacing: 2) {
-                segmentButton("全部", isActive: controller.selectedSourceFilter == nil) {
+                allFilterIconPill(isActive: controller.selectedSourceFilter == nil) {
                     controller.selectedSourceFilter = nil
                 }
-                ForEach(controller.sourceFilters.prefix(3), id: \.id) { source in
-                    segmentButton(source.name, isActive: controller.selectedSourceFilter == source.id) {
+                ForEach(controller.sourceFilters.prefix(6), id: \.id) { source in
+                    sourceFilterIconPill(
+                        sourceId: source.id,
+                        sourceName: source.name,
+                        isActive: controller.selectedSourceFilter == source.id
+                    ) {
                         controller.selectedSourceFilter = source.id
                     }
                 }
@@ -122,7 +102,7 @@ struct HistoryPanelView: View {
                 }
             }
 
-            // Quick tools (includes music/notice stage toggle & one-click theme switch)
+            // Minimal global tools: conditional Music stage toggle + Settings gear
             HStack(spacing: 4) {
                 if controller.hasActiveMedia {
                     topIconButton(
@@ -134,54 +114,125 @@ struct HistoryPanelView: View {
                     }
                 }
                 topIconButton(
-                    systemName: "circle.lefthalf.filled",
+                    systemName: "gearshape",
                     active: false,
-                    help: "切换主题（当前：\(theme.displayName)）"
+                    help: "控制面板 (⌘,)"
                 ) {
-                    controller.cycleTheme()
-                }
-                topIconButton(
-                    systemName: controller.unreadOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle",
-                    active: controller.unreadOnly,
-                    help: "仅看未读"
-                ) {
-                    controller.unreadOnly.toggle()
-                }
-                topIconButton(
-                    systemName: "checkmark.circle",
-                    active: false,
-                    disabled: controller.unreadCount == 0,
-                    help: "全部标为已读"
-                ) {
-                    controller.markAllRead()
-                }
-                topIconButton(
-                    systemName: "trash",
-                    active: false,
-                    disabled: controller.notices.isEmpty,
-                    help: "清空当前列表"
-                ) {
-                    controller.clearNotices()
+                    controller.openSettings()
                 }
             }
         }
         .frame(height: 26)
     }
 
-    private func segmentButton(_ title: String, isActive: Bool, action: @escaping () -> Void) -> some View {
+    private func brandLabel(focusAccent: Color, barCorner: CGFloat) -> some View {
+        HStack(spacing: 6) {
+            if theme.icon.prefersPixelMascot && controller.pixelMascot != .none {
+                PixelSpriteView(
+                    style: controller.pixelMascot,
+                    accentColor: focusAccent,
+                    hasUnread: controller.unreadCount > 0,
+                    followAccentColor: controller.selectedNotice != nil,
+                    animate: controller.animationsEnabled
+                )
+            } else if theme.icon.prefersPixelMascot {
+                SourceIconView(sourceId: "meniscus", symbolName: "drop.fill", accentHex: "#60A5FA", size: 16, theme: theme)
+            } else {
+                Circle()
+                    .fill(controller.selectedNotice != nil ? focusAccent : theme.stage.mutedText)
+                    .frame(width: 6, height: 6)
+            }
+            Text("Meniscus")
+                .font(.system(size: 11.5, weight: .semibold, design: theme.icon.prefersPixelMascot ? .rounded : .default))
+                .foregroundStyle(theme.stage.primaryText.opacity(0.90))
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(theme.stage.segmentContainerFill, in: RoundedRectangle(cornerRadius: barCorner, style: .continuous))
+        .overlay {
+            if !theme.stage.usePillPrimaryButton {
+                RoundedRectangle(cornerRadius: barCorner, style: .continuous)
+                    .strokeBorder(theme.stage.controlBorder, lineWidth: 0.75)
+            }
+        }
+    }
+
+    private func allFilterIconPill(isActive: Bool, action: @escaping () -> Void) -> some View {
         let segCorner: CGFloat = theme.stage.usePillPrimaryButton ? 6 : 4.5
+        let isHovered = hoveredFilterKey == "__all__"
+
         return Button(action: action) {
-            Text(title)
-                .font(.system(size: 10.5, weight: isActive ? .semibold : .regular))
-                .foregroundStyle(isActive ? theme.stage.primaryText : theme.stage.mutedText)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
+            Image(systemName: isActive ? "square.grid.2x2.fill" : "square.grid.2x2")
+                .font(.system(size: 10.5, weight: isActive ? .semibold : .medium))
+                .foregroundStyle(
+                    isActive ? theme.stage.primaryText
+                    : isHovered ? theme.stage.secondaryText
+                    : theme.stage.mutedText
+                )
+                .frame(width: 24, height: 20)
                 .background(
-                    isActive ? theme.stage.segmentActiveFill : Color.clear,
+                    isActive ? theme.stage.segmentActiveFill
+                    : isHovered ? theme.stage.hoveredRowFill
+                    : Color.clear,
                     in: RoundedRectangle(cornerRadius: segCorner, style: .continuous)
                 )
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            hoveredFilterKey = hovering ? "__all__" : (hoveredFilterKey == "__all__" ? nil : hoveredFilterKey)
+        }
+        .help("全部通知（\(controller.notices.count) 条）")
+    }
+
+    private func sourceFilterIconPill(
+        sourceId: String,
+        sourceName: String,
+        isActive: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        let segCorner: CGFloat = theme.stage.usePillPrimaryButton ? 6 : 4.5
+        let isHovered = hoveredFilterKey == sourceId
+        let sample = controller.notices.first(where: { $0.sourceId == sourceId })
+        let symbol = sample?.symbolName ?? NoticeEvent.defaultSymbol(for: sourceId, category: .info)
+        let accentHex = sample?.accentHex ?? NoticeEvent.defaultAccent(for: sourceId, category: .info)
+        let sourceUnread = controller.notices.contains(where: { $0.sourceId == sourceId && $0.unread })
+        let sourceCount = controller.notices.reduce(0) { $0 + ($1.sourceId == sourceId ? 1 : 0) }
+        let accent = theme.resolvedAccent(from: accentHex)
+
+        return Button(action: action) {
+            ZStack(alignment: .topTrailing) {
+                SourceIconView(
+                    sourceId: sourceId,
+                    symbolName: symbol,
+                    accentHex: accentHex,
+                    size: 15,
+                    showUnreadDot: false,
+                    theme: theme
+                )
+                .opacity(isActive ? 1.0 : (isHovered ? 0.92 : 0.62))
+
+                if sourceUnread && !isActive {
+                    Circle()
+                        .fill(accent)
+                        .frame(width: 4.5, height: 4.5)
+                        .offset(x: 2.5, y: -1.5)
+                }
+            }
+            .frame(width: 24, height: 20)
+            .background(
+                isActive ? theme.stage.segmentActiveFill
+                : isHovered ? theme.stage.hoveredRowFill
+                : Color.clear,
+                in: RoundedRectangle(cornerRadius: segCorner, style: .continuous)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            hoveredFilterKey = hovering ? sourceId : (hoveredFilterKey == sourceId ? nil : hoveredFilterKey)
+        }
+        .help("\(sourceName)（\(sourceCount) 条）")
     }
 
     private func topIconButton(
@@ -468,17 +519,47 @@ struct HistoryPanelView: View {
     private var feedColumn: some View {
         let items = controller.filteredNotices
         return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("通知")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(theme.stage.primaryText)
-                Text(feedSummaryText(count: items.count))
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(theme.stage.mutedText)
-                Spacer()
+            HStack(alignment: .center, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("通知")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(theme.stage.primaryText)
+                    Text(feedSummaryText(count: items.count))
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(theme.stage.mutedText)
+                }
+                Spacer(minLength: 4)
+                HStack(spacing: 2) {
+                    feedHeaderToolButton(
+                        id: "unread",
+                        systemName: controller.unreadOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle",
+                        active: controller.unreadOnly,
+                        help: "仅看未读"
+                    ) {
+                        controller.unreadOnly.toggle()
+                    }
+                    feedHeaderToolButton(
+                        id: "readAll",
+                        systemName: "checkmark.circle",
+                        active: false,
+                        disabled: controller.unreadCount == 0,
+                        help: "全部标为已读"
+                    ) {
+                        controller.markAllRead()
+                    }
+                    feedHeaderToolButton(
+                        id: "clear",
+                        systemName: "trash",
+                        active: false,
+                        disabled: controller.notices.isEmpty,
+                        help: "清空当前列表"
+                    ) {
+                        controller.clearNotices()
+                    }
+                }
             }
             .padding(.horizontal, 10)
-            .padding(.top, 4)
+            .padding(.top, 3)
 
             if items.isEmpty {
                 VStack {
@@ -509,6 +590,44 @@ struct HistoryPanelView: View {
             return "共 \(count) 条 · \(controller.unreadCount) 未读"
         }
         return "共 \(count) 条"
+    }
+
+    private func feedHeaderToolButton(
+        id: String,
+        systemName: String,
+        active: Bool,
+        disabled: Bool = false,
+        help: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        let isHovered = hoveredFeedTool == id && !disabled
+        return Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(
+                    disabled ? theme.stage.mutedText.opacity(0.35)
+                    : active ? theme.stage.activeToolColor
+                    : isHovered ? theme.stage.primaryText.opacity(0.92)
+                    : theme.stage.mutedText.opacity(0.85)
+                )
+                .frame(width: 20, height: 20)
+                .background {
+                    if active {
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(theme.stage.activeToolColor.opacity(0.15))
+                    } else if isHovered {
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(theme.stage.hoveredRowFill)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .onHover { hovering in
+            hoveredFeedTool = hovering ? id : (hoveredFeedTool == id ? nil : hoveredFeedTool)
+        }
+        .help(help)
     }
 
     private func feedRow(_ notice: NoticeEvent) -> some View {
