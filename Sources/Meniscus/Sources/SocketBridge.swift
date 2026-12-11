@@ -2,18 +2,30 @@ import Darwin
 import Foundation
 import MeniscusCore
 
-/// Local-only Unix Domain Socket server (`0600` permissions) accepting newline-delimited JSON `NoticePayload`.
-/// Serves Codex hooks, `meniscus-notify`, and future T3 / Claude Code / webhook scripts.
+struct SocketControlCommand: Codable, Sendable {
+    let action: String
+    let value: String?
+}
+
+/// Local-only Unix Domain Socket server (`0600` permissions) accepting newline-delimited JSON `NoticePayload`
+/// or `SocketControlCommand` (`meniscus-notify ctl ...`).
+/// Serves Codex/Antigravity hooks, `meniscus-notify`, and external automation scripts.
 final class SocketBridge: @unchecked Sendable {
     private let socketPath: String
     private let onPayload: @Sendable (NoticePayload) -> Void
+    private let onControl: (@Sendable (SocketControlCommand) -> Void)?
     private var serverFD: Int32 = -1
     private var running = false
     private let queue = DispatchQueue(label: "meniscus.socket.bridge", qos: .utility)
 
-    init(socketPath: String = MeniscusPaths.socketPath, onPayload: @escaping @Sendable (NoticePayload) -> Void) {
+    init(
+        socketPath: String = MeniscusPaths.socketPath,
+        onPayload: @escaping @Sendable (NoticePayload) -> Void,
+        onControl: (@Sendable (SocketControlCommand) -> Void)? = nil
+    ) {
         self.socketPath = socketPath
         self.onPayload = onPayload
+        self.onControl = onControl
     }
 
     deinit {
@@ -108,7 +120,10 @@ final class SocketBridge: @unchecked Sendable {
         let decoder = JSONDecoder()
         let lines = data.split(separator: UInt8(ascii: "\n"))
         for line in lines where !line.isEmpty {
-            if let payload = try? decoder.decode(NoticePayload.self, from: Data(line)) {
+            let lineData = Data(line)
+            if let cmd = try? decoder.decode(SocketControlCommand.self, from: lineData) {
+                onControl?(cmd)
+            } else if let payload = try? decoder.decode(NoticePayload.self, from: lineData) {
                 onPayload(payload)
             }
         }

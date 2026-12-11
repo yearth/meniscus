@@ -64,11 +64,18 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Sources
 
     private func startSources() {
-        let bridge = SocketBridge { [weak self] payload in
-            Task { @MainActor in
-                self?.controller.receive(payload)
+        let bridge = SocketBridge(
+            onPayload: { [weak self] payload in
+                Task { @MainActor in
+                    self?.controller.receive(payload)
+                }
+            },
+            onControl: { [weak self] cmd in
+                Task { @MainActor in
+                    self?.handleControlCommand(cmd)
+                }
             }
-        }
+        )
         bridge.start()
         self.socketBridge = bridge
 
@@ -413,6 +420,36 @@ final class MeniscusAppDelegate: NSObject, NSApplicationDelegate {
     @objc private func toggleNowPlaying() {
         nowPlaying.isEnabled.toggle()
         rebuildMenu()
+    }
+
+    private func handleControlCommand(_ cmd: SocketControlCommand) {
+        switch cmd.action.lowercased() {
+        case "expand":
+            controller.openExpanded()
+        case "collapse":
+            controller.collapseToIdle()
+        case "toggle":
+            controller.toggleExpanded()
+        case "theme":
+            if let raw = cmd.value, !raw.isEmpty {
+                controller.themeId = IslandThemeCatalog.resolveID(raw, available: ThemeRegistry.all.map(\.id))
+            } else {
+                controller.cycleTheme()
+            }
+            rebuildMenu()
+        case "focus":
+            if cmd.value?.lowercased() == "music", controller.hasActiveMedia {
+                controller.expandedFocus = .music
+            } else {
+                controller.expandedFocus = .notices
+            }
+        case "mark-all-read", "read-all":
+            controller.markAllRead()
+        case "clear":
+            controller.clearNotices()
+        default:
+            break
+        }
     }
 
     @objc private func requestAccessibility() {

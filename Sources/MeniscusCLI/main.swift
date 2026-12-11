@@ -7,9 +7,8 @@ import MeniscusCore
 // 2. `meniscus-notify hook codex` (reads Codex hook JSON from stdin and forwards to Meniscus without blocking Codex)
 // 3. `meniscus-notify hook agy` (reads Antigravity hook camelCase JSON from stdin, forwards to Meniscus, and writes valid JSON stdout)
 
-func sendPayload(_ payload: NoticePayload) -> Bool {
-    guard let json = try? JSONEncoder().encode(payload) else { return false }
-    var wire = json
+func sendRawJSON(_ data: Data) -> Bool {
+    var wire = data
     wire.append(UInt8(ascii: "\n"))
 
     let socketPath = MeniscusPaths.socketPath
@@ -41,6 +40,29 @@ func sendPayload(_ payload: NoticePayload) -> Bool {
         return write(fd, base, rawBuf.count)
     }
     return written == wire.count
+}
+
+func sendPayload(_ payload: NoticePayload) -> Bool {
+    guard let json = try? JSONEncoder().encode(payload) else { return false }
+    return sendRawJSON(json)
+}
+
+func runControl(args: [String]) -> Int32 {
+    guard let action = args.first, !action.isEmpty else {
+        fputs("Usage: meniscus-notify ctl <expand|collapse|toggle|theme|focus|read-all|clear> [value]\n", stderr)
+        return 1
+    }
+    var dict: [String: String] = ["action": action]
+    if args.count > 1 {
+        dict["value"] = args[1]
+    }
+    guard let json = try? JSONSerialization.data(withJSONObject: dict) else { return 1 }
+    if sendRawJSON(json) {
+        return 0
+    } else {
+        fputs("meniscus-notify: Meniscus is not running at \(MeniscusPaths.socketPath)\n", stderr)
+        return 3
+    }
 }
 
 func runSend(args: [String]) -> Int32 {
@@ -327,6 +349,8 @@ guard let subcommand = arguments.first else {
 switch subcommand {
 case "send":
     exit(runSend(args: Array(arguments.dropFirst())))
+case "ctl", "control":
+    exit(runControl(args: Array(arguments.dropFirst())))
 case "hook":
     switch arguments.dropFirst().first?.lowercased() {
     case "codex":
